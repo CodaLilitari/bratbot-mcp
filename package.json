@@ -1,0 +1,12 @@
+{
+  "name": "bratbot-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {"node": ">=22.15"},
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "ecovacs-deebot": "1.0.0-alpha.24",
+    "zod": "4.6.7"
+  }
+}

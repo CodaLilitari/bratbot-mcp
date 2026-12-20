@@ -1,0 +1,19 @@
+# Start with one entry. Replace C:\src\bratbot-mcp with your actual checkout.
+# The example disables both servers until you explicitly enable one.
+[mcp_servers.bratbot_demo]
+command = 'C:\Program Files\nodejs\node.exe'
+args = ['C:\src\bratbot-mcp\server.mjs', '--fixture']
+enabled = false
+
+# Use --read-only for account telemetry. The private prompt opens on connect.
+[mcp_servers.bratbot_status]
+command = 'C:\Program Files\nodejs\node.exe'
+args = ['C:\src\bratbot-mcp\server.mjs', '--read-only']
+tool_timeout_sec = 1320
+enabled = false
+
+# For an interactive session, replace the mode of a single entry.
+# --windows-view can activate the camera and speaker through Home Assistant.
+# --conversation additionally allows short robot microphone captures.
+# These two modes need at least a 515 second tool timeout for browser consent.
+# Keep credentials, audio, PINs, session data and motion modes out of this file.
