@@ -10,10 +10,12 @@ test('conversation explicitly advertises robot audio and rejects invalid duratio
   const {tools}=await client.listTools();
   const names=tools.map(t=>t.name);
   for(const n of ['bratbot_start_view','bratbot_speak','bratbot_listen','bratbot_look','bratbot_disconnect'])assert.ok(names.includes(n));
+  assert.match(tools.find(tool=>tool.name==='bratbot_start_view').description,/browser consent on the PC/);
   assert.equal(names.includes('bratbot_turn'),false);
   const caps=(await call('bratbot_capabilities')).structuredContent;
   assert.equal(caps.microphone,true);
   assert.equal(caps.pcMicrophone,false);
+  assert.deepEqual([caps.browserSignIn,caps.audioReplies,caps.inProgress],[true,true,null]);
   for(const args of [{seconds:0},{seconds:100},{seconds:4.5},{device:'elsewhere'},{includeAudio:'yes'},
     {voice:'unknown'},{speechGainDb:3.5},{speechGainDb:-13},{includeReview:true}]){
     const response=await call('bratbot_listen',args);
@@ -24,7 +26,26 @@ test('conversation explicitly advertises robot audio and rejects invalid duratio
   assert.equal(reply.isError,true);
   assert.equal(reply.structuredContent.state,'not_live');
   assert.equal(reply.content.some(c=>c.type==='audio'),false);
-  await call('bratbot_disconnect');
+  assert.ok((await call('bratbot_disconnect',{now:'yes'})).isError);
+  assert.deepEqual((await call('bratbot_disconnect',{now:true})).structuredContent,
+    {source:'windows-ha-mjpeg',sessionOpen:false});
+});
+
+test('a transcript-only host is never offered a recording and still gets a cancelled turn without one',async t=>{
+  const {call,client}=await launch('--conversation',undefined,{memory:true,savedOnly:true,transcriptOnly:true});
+  t.after(()=>client.close());
+  const {tools}=await client.listTools();
+  assert.equal(tools.some(tool=>tool.name==='bratbot_watch_and_listen'),false);
+  assert.equal(tools.some(tool=>'includeAudio' in tool.inputSchema.properties),false);
+  assert.ok((await call('bratbot_listen',{includeAudio:true})).isError);
+  const caps=(await call('bratbot_capabilities')).structuredContent;
+  assert.deepEqual([caps.browserSignIn,caps.audioReplies,caps.microphone],[false,false,true]);
+  const stop=new AbortController();
+  const audioBlock={type:'audio',mimeType:'audio/wav',data:Buffer.alloc(3244).toString('base64')};
+  const camera={isOwnedLive:()=>true,listen:async()=>({state:'heard',callClosed:true,audioBlock})};
+  await assert.rejects(listenTurn(camera,{seconds:3,includeAudio:true},stop.signal,async()=>{
+    stop.abort();throw Error('PRIVATE');
+  }),{name:'AbortError'});
 });
 
 test('one explicit turn keeps its frame sample through slow transcription while the ring expires',async()=>{

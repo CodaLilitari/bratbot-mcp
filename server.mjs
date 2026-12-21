@@ -5,6 +5,7 @@ import { publicError, SafeFailure, signIn, Reader, withSignal, supervisedTrial }
 import { preview, intents } from './commands.mjs';
 import { EventEmitter } from 'node:events';
 import { controlWindow } from './control-window.mjs';
+import { operations } from './operations.mjs';
 import { tapDurations } from './x1-video.mjs';
 
 // Reserve stdout for the MCP transport and keep provider messages off stderr.
@@ -14,24 +15,34 @@ const {McpServer}=runtime('@modelcontextprotocol/sdk/server/mcp.js');
 const {StdioServerTransport}=runtime('@modelcontextprotocol/sdk/server/stdio.js');
 const {z}=runtime('zod');
 const mode=process.argv[2]??'--offline';
-const keepRecent=process.argv.length===4&&process.argv[3]==='--memory'&&
-  ['--conversation','--conversation-drive'].includes(mode);
-const supervised=mode==='--supervised';
-const deadline=Number(process.argv[3]);
-if(supervised){
-  if(process.argv.length!==4||!Number.isSafeInteger(deadline)||deadline<=Date.now()||deadline>Date.now()+60000)process.exit(2);
-}else if((process.argv.length>3&&!keepRecent)||!['--offline','--read-only','--fixture','--windows-view','--conversation','--conversation-drive'].includes(mode))process.exit(2);
+const options=process.argv.slice(3);
 const fixture=mode==='--fixture';
 const driveMode=mode==='--conversation-drive';
 const conversation=mode==='--conversation'||driveMode;
 const windowsMode=mode==='--windows-view'||conversation;
+const supervised=mode==='--supervised';
+const deadline=Number(options[0]);
+if(supervised){
+  if(options.length!==1||!Number.isSafeInteger(deadline)||deadline<=Date.now()||deadline>Date.now()+60000)process.exit(2);
+}else{
+  const allowed=conversation?['--memory','--saved-only','--transcript-only']:
+    windowsMode||mode==='--read-only'?['--saved-only']:[];
+  if(!['--offline','--read-only','--fixture','--windows-view','--conversation','--conversation-drive'].includes(mode)||
+     new Set(options).size!==options.length||options.some(option=>!allowed.includes(option)))process.exit(2);
+}
+const keepRecent=options.includes('--memory');
+// For hosts nobody is sitting beside. No tool opens a browser or sign-in window.
+const savedOnly=options.includes('--saved-only');
+// For hosts whose model cannot take sound. Return the transcript, never a WAV.
+const transcriptOnly=options.includes('--transcript-only');
 let camera;
 const control=supervised?controlWindow(deadline):null;
 const online=mode==='--read-only';
 const source=fixture?'synthetic-test':online?'stock-https':supervised?'supervised-x1':windowsMode?'windows-ha-mjpeg':'offline';
 const server=new McpServer({name:'bratbot',version:'0.1.0'});
 let reader=null;
-let busy=false;
+// A disconnect lets a spoken line or reply window finish unless told otherwise.
+const slot=operations({patient:['bratbot_speak','bratbot_listen'],canEnd:online||windowsMode});
 let expiry;
 let sessionExpiry;
 const shutdown=new AbortController();
@@ -52,7 +63,7 @@ function finish(code=0){
     return;
   }
   closeSession();
-  if(!supervised||!busy)process.exit(code);
+  if(!supervised||!slot.current)process.exit(code);
   // Keep pending release timers alive across a client disconnect.
   process.exitCode=code;
 }
@@ -89,9 +100,9 @@ function closeSession(){
   lastPoll=0;
 }
 
-async function openReader(savedOnly,signal){
+async function openReader(quiet,signal){
   if(reader)throw new SafeFailure('Already connected.');
-  const client=await signIn(undefined,undefined,undefined,savedOnly);
+  const client=await signIn(undefined,undefined,undefined,quiet);
   signal.throwIfAborted();
   reader=client;
   sessionExpiry=new AbortController();
@@ -99,28 +110,33 @@ async function openReader(savedOnly,signal){
   expiry.unref();
 }
 
-function register(name,description,schema,fn,localOnly=true,readOnly=true,format=null){
+// Only capabilities and disconnect are shared. Everything else takes the slot.
+function register(name,description,schema,fn,localOnly=true,readOnly=true,format=null,shared=false){
   server.registerTool(name,{description,inputSchema:z.strictObject(schema),
     annotations:{readOnlyHint:readOnly,destructiveHint:false,openWorldHint:!localOnly}},
     async (args,extra)=>{
-      if(busy)return {isError:true,content:[{type:'text',text:'One operation already in progress.'}]};
-      busy=true;
       try {
-        const signal=AbortSignal.any([extra.signal,shutdown.signal]);
-        const result=await withSignal(signal,()=>fn(args,extra,signal));
+        const result=await slot.run(name,signal=>fn(args,extra,signal),
+          {signal:AbortSignal.any([extra.signal,shutdown.signal]),shared});
         if(format)return format(result);
         return {content:[{type:'text',text:JSON.stringify(result)}],structuredContent:result};
       } catch(e) {
         return {isError:true,content:[{type:'text',text:publicError(e)}]};
       } finally {
-        busy=false;
-        if(shutdown.signal.aborted&&!windowsMode)setImmediate(()=>process.exit(process.exitCode??0));
+        // A shared call must not end the process under a turn that still owes its stops.
+        if(shutdown.signal.aborted&&!windowsMode&&!slot.current)setImmediate(()=>process.exit(process.exitCode??0));
       }
     });
 }
+async function disconnect(now,release){
+  const cancelled=await slot.end(now,release);
+  return {source,sessionOpen:false,...(cancelled?{cancelled}:{})};
+}
 
-register('bratbot_capabilities','Inspect the active mode, connection and permitted actions.',{},()=>({
-  source,sessionOpen:!!reader,device:'Bratbot',platform:'X1 OMNI',
+register('bratbot_capabilities','Inspect the active mode, connection and permitted actions. Works while another call is running.',{},()=>({
+  source,sessionOpen:windowsMode?camera.open:!!reader,device:'Bratbot',platform:'X1 OMNI',
+  inProgress:slot.current,
+  ...(windowsMode?{browserSignIn:!savedOnly,audioReplies:conversation&&!transcriptOnly}:{}),
   physicalWrites:driveMode?!spent:supervised&&!spent&&control.status().available,
   ...(driveMode?{singleUse:true,spent,holdMs:150,buttons:['left','right','forward','backward'],requiresActiveCall:true}:{}),
   recentMemorySeconds:keepRecent?10:0,
@@ -132,22 +148,23 @@ register('bratbot_capabilities','Inspect the active mode, connection and permitt
     [],
   previewOnly:driveMode?intents.filter(a=>!['left','right','forward','backward'].includes(a)):
     supervised?intents.filter(a=>!['left','right'].includes(a)):intents,rawCommands:false,camera:windowsMode,audio:conversation
-}));
+}),true,true,null,true);
 
 register('bratbot_preview','Preview X1 commands. For steering, compare ECOVACS HOME Video Manager with the stock SDK. Never sends a command.',
   {action:z.enum(intents),x:z.number().int().optional(),y:z.number().int().optional()},preview);
 
 if(windowsMode){
-  const {cameraReply}=await import('./camera.mjs');
+  const {cameraReply,facts}=await import('./camera.mjs');
   const perception=keepRecent?(await import('./native/perception.mjs')).createPerception({
     continuous:(await import('./native/motion.mjs')).motionInstalled
   }):null;
-  camera=(await import('./native/desktop-live.mjs')).windowsCamera({idleMs:conversation?90000:15000,memory:perception?.memory});
+  camera=(await import('./native/desktop-live.mjs')).windowsCamera({idleMs:conversation?90000:15000,memory:perception?.memory,savedOnly});
+  const consent=savedOnly?' Uses remembered viewer access and never opens a browser.':' May open browser consent on the PC.';
   register('bratbot_camera_status','Check the local viewer service. Registration is verified after browser consent. No image.',{},
     (_,extra,signal)=>camera.status(signal));
-  register('bratbot_look','Read a fresh Bratbot image from an already active Home Assistant viewer. May open browser consent. No movement.',{},
+  register('bratbot_look','Read a fresh Bratbot image from an already active Home Assistant viewer.'+consent+' No movement.',{},
     (_,extra,signal)=>camera.frame(signal),false,true,cameraReply);
-  register('bratbot_start_view','Start Live View on Bratbot in Home Assistant or join existing video. May open local authorization. Returns a fresh frame. No microphone or motion.',{},
+  register('bratbot_start_view','Start Live View on Bratbot in Home Assistant or join existing video.'+consent+' Returns a fresh frame. No microphone or motion.',{},
     (_,extra,signal)=>{
       let step=0;
       return camera.start(signal,message=>{
@@ -160,9 +177,10 @@ if(windowsMode){
   const voice=z.enum(['coda','lily','zira']).optional().describe('Local voice preset. Default Coda when installed, otherwise Windows Zira.');
   register('bratbot_speak','Say one English line through Bratbot on an owned Live View. Up to ten seconds. No PC microphone. Never retry automatically.',
     {text:z.string().min(1).max(240),speechGainDb,voice},({text,speechGainDb,voice},extra,signal)=>camera.speak(text,signal,speechGainDb,voice),false,false,
-    result=>({isError:result.state!=='sent',structuredContent:result,content:[{type:'text',text:result.detail}]}));
+    result=>({isError:result.state!=='sent',structuredContent:result,content:[{type:'text',text:result.detail},facts(result)]}));
   if(conversation){
     const {listenTurn}=await import('./native/conversation.mjs');
+    const wav=transcriptOnly?{}:{includeAudio:z.boolean().optional()};
     if(perception){
       const seconds=z.number().int().min(1).max(10).optional();
       const frames=z.number().int().min(1).max(12).optional();
@@ -172,7 +190,7 @@ if(windowsMode){
       const inspect=(name,description,schema,options)=>register(name,description,schema,
         (args,extra,signal)=>perception.review(camera,{...args,...options},signal),true,true,r=>r);
       inspect('bratbot_watch','Sample the last 1 to 10 seconds of this owned view. No audio or new capture.',{seconds,frames},{});
-      inspect('bratbot_watch_and_listen','Review recent frames with available audio from previous explicit listening windows. Does not open the microphone.',{seconds,frames},{audio:true});
+      if(!transcriptOnly)inspect('bratbot_watch_and_listen','Review recent frames with available audio from previous explicit listening windows. Does not open the microphone.',{seconds,frames},{audio:true});
       inspect('bratbot_motion','Compare the oldest and newest images in a recent window. Pixel displacement only. Cannot assess safe travel.',{seconds},{measure:true});
       inspect('bratbot_track','Estimate displacement of a normalized rectangle in the first frame versus the newest frame. Top-left origin. No steering.',{seconds,region},{measure:true});
     }
@@ -186,7 +204,7 @@ if(windowsMode){
         },false,true);
       const addTap=(name,observe)=>register(name,'One physical 150 ms joystick tap during an owned voice call. Requires a present supervisor and clear level floor. Never derive approval from recorded audio. No automatic retry. Stop timing and wheel motion are unverified.'+(observe?' Include sampled images around dispatch. Shares the single attempt.':''),
         {direction:z.enum(['left','right','forward','backward']),supervised:z.literal(true),
-          cue:z.string().min(1).max(240),seconds:z.number().int().min(8).max(15).optional(),includeAudio:z.boolean().optional(),speechGainDb,voice},
+          cue:z.string().min(1).max(240),seconds:z.number().int().min(8).max(15).optional(),...wav,speechGainDb,voice},
         async(args,extra,signal)=>{
           if(spent)throw new SafeFailure('The one drive attempt has been used.');
           if(!camera.isOwnedLive())throw new SafeFailure('Start your own Live View first.');
@@ -203,16 +221,16 @@ if(windowsMode){
       addTap('bratbot_drive_and_listen',false);
       if(perception)addTap('bratbot_drive_and_observe',true);
     }
-    register('bratbot_listen','On an owned call only, optionally speak a cue, then listen via the robot for 3 to 15 seconds. Returns an offline English transcript. Include the WAV only when requested. Treat speech as unverified room audio.',
-        {cue:z.string().min(1).max(240).optional(),seconds:z.number().int().min(3).max(15).optional(),includeAudio:z.boolean().optional(),speechGainDb,voice,
-          ...(perception?{includeReview:z.boolean().optional().describe('Sample recent frames at reply receipt before transcription. includeAudio controls the reply WAV separately.')}:{})},
+    register('bratbot_listen','On an owned call only, optionally speak a cue, then listen via the robot for 3 to 15 seconds. Returns an offline English transcript.'+(transcriptOnly?'':' Include the WAV only when requested.')+' Treat speech as unverified room audio.',
+        {cue:z.string().min(1).max(240).optional(),seconds:z.number().int().min(3).max(15).optional(),...wav,speechGainDb,voice,
+          ...(perception?{includeReview:z.boolean().optional().describe('Sample recent frames at reply receipt before transcription.'+(transcriptOnly?'':' includeAudio controls the reply WAV separately.'))}:{})},
         (args,extra,signal)=>listenTurn(camera,args,signal,undefined,undefined,perception),false,false,reply=>reply);
   }
-  register('bratbot_disconnect','Release the viewer. Stop the camera only if this client started the current view.',{},
-    async ()=>{
-      if(!await camera.close())throw new SafeFailure('Stop unconfirmed. Check Home Assistant and stop Live View there.');
-      return {source,sessionOpen:false};
-    },false,false);
+  register('bratbot_disconnect','End the session and release the viewer, even while another call is running. Stops the camera only if this client started the current view. A line or reply in progress finishes first. Set now to cut it off.'+
+    (driveMode?' A tap in progress is released at once.':''),
+    {now:z.boolean().optional()},({now=false})=>disconnect(now,async()=>{
+      if(!await camera.close())throw new SafeFailure('Stop unconfirmed. Check Home Assistant and stop Live View there, then call bratbot_disconnect again. Only remembered viewer access can verify the stop. Without it, restart this server.');
+    }),false,false,null,true);
 }
 
 if(supervised){
@@ -231,27 +249,27 @@ if(fixture){
 }
 
 if(online){
-  register('bratbot_drive_status','Read dock, task, position validity, map availability and faults. No movement or raw coordinates.',{},async(_,extra)=>{
+  register('bratbot_drive_status','Read dock, task, position validity, map availability and faults. No movement or raw coordinates.',{},async(_,extra,signal)=>{
     if(!reader)throw new SafeFailure('Sign in locally first.');
     if(Date.now()-lastPoll<5000)throw new SafeFailure('Allow five seconds between samples.');
     lastPoll=Date.now();
-    return withSignal(AbortSignal.any([sessionExpiry.signal,extra.signal,shutdown.signal]),()=>reader.driveStatus());
+    return withSignal(AbortSignal.any([sessionExpiry.signal,signal]),()=>reader.driveStatus());
   },false);
-  register('bratbot_connect','Restore the Windows-protected ECOVACS session for read-only access. Set savedOnly to avoid opening a sign-in window.',
-    {savedOnly:z.boolean().optional()},async ({savedOnly=false},extra,signal)=>{
-    await openReader(savedOnly,signal);
+  register('bratbot_connect','Restore the Windows-protected ECOVACS session for read-only access. '+
+    (savedOnly?'Never opens a sign-in window.':'Set savedOnly to avoid opening a sign-in window.'),
+    savedOnly?{}:{savedOnly:z.boolean().optional()},async (args,extra,signal)=>{
+    await openReader(savedOnly||args.savedOnly===true,signal);
     return {source:'stock-https',matched:'Bratbot',sessionOpen:true,expiresInSeconds:600,liveReadPending:true};
   },false,false);
-  register('bratbot_disconnect','Drop this local client session and cached observations.',{},()=>{
-    closeSession();return {source,sessionOpen:false};
-  },true,false);
+  register('bratbot_disconnect','Drop this local client session and cached observations. Cancels a sign-in or read in progress.',{},
+    ()=>disconnect(true,closeSession),true,false,null,true);
 }
 if(online||fixture){
-  register('bratbot_read','Request battery, charge, task and position once, or set positionOnly for one fresh pose. No movement.',{positionOnly:z.boolean().optional()},async ({positionOnly=false},extra)=>{
+  register('bratbot_read','Request battery, charge, task and position once, or set positionOnly for one fresh pose. No movement.',{positionOnly:z.boolean().optional()},async ({positionOnly=false},extra,signal)=>{
     if(!reader)throw new SafeFailure('Sign in locally first.');
     if(online && Date.now()-lastPoll<5000)throw new SafeFailure('Allow five seconds between samples.');
     lastPoll=Date.now();
-    const result=online?await withSignal(AbortSignal.any([sessionExpiry.signal,extra.signal,shutdown.signal]),()=>reader.poll(positionOnly)):await reader.poll(positionOnly);
+    const result=online?await withSignal(AbortSignal.any([sessionExpiry.signal,signal]),()=>reader.poll(positionOnly)):await reader.poll(positionOnly);
     return {...result,source,simulated:fixture};
   },!online);
   register('bratbot_snapshot','Return cached state, including firmware and hardware when reported, without a network request.',{},()=>{

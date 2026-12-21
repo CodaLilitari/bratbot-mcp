@@ -14,6 +14,8 @@ node .\viewer-login.mjs remember
 
 The viewer checks that the four enabled Live View entities share one device and integration entry, then reads the status sensor before saving a new grant. The command leaves the camera and robot controls alone. A result of `remembered` means enrollment succeeded. A result of `refreshed` means the viewer reused an existing grant.
 
+An MCP host with nobody at the PC needs this. Start its server with `--saved-only` and a missing grant is reported at once instead of opening a browser page. See [Use Bratbot from Claude](CLAUDE-DESKTOP.md).
+
 Windows protects the refresh grant and its original client ID with current-user DPAPI in `%LOCALAPPDATA%\BratbotMCP\viewer.dpapi`. Software running as the same Windows user could decrypt it. Keep the file private. The ECOVACS owner sign-in and the Live View PIN are managed separately.
 
 ## Verify or forget

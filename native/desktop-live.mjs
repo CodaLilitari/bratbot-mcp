@@ -1,5 +1,5 @@
 import {signIn,withSignal} from '../stock.mjs';
-import {localService,homeVideo,notifyMemory} from './ha-viewer.mjs';
+import {localService,homeVideo,notifyMemory,viewerIdle} from './ha-viewer.mjs';
 import {synthesize,localVoices} from './synthesize.mjs';
 
 const speechDetails={
@@ -71,6 +71,7 @@ export const reasons={
   NOT_LINKED:'Use Set up camera to link Bratbot in Home Assistant, then try Start live view.',
   NOT_RUNNING:'The local Live View service is unavailable.',
   SIGN_IN:'Live View sign-in was not completed.',
+  NO_GRANT:'Viewer access is not remembered on this PC. Run node viewer-login.mjs remember there and approve it once, then try again.',
   NOT_READY:'No active video. Start Bratbot Live View and wait for fresh frames.',
   BUSY:'Live View is changing state. Wait for it to finish, then try again.',
   START_FAILED:'Home Assistant could not start Live View.',
@@ -134,10 +135,12 @@ export async function managedLive(signal,{settings=savedSettings,linked=localSer
 
 // Explicit start is separate from reading. No movement, desktop captures or
 // emulator. The caller never supplies a PIN, account, URL or camera ID.
-export function windowsCamera({linked=localService,open=homeVideo,idleMs=15000,render=synthesize,memory}={}){
+export function windowsCamera({linked=localService,open=homeVideo,idleMs=15000,render=synthesize,memory,
+    savedOnly=false,recheck=open===homeVideo?viewerIdle:null}={}){
   let current,opening,timer,ending,activeRequest,warning=false,ready=false;
   const source='windows-ha-mjpeg';
   const info=(state,detail)=>({state,detail,source,viewerReady:state==='ready',audio:false,physicalWrites:false});
+  const stuck=()=>info('STOP_UNCONFIRMED',reasons.STOP_UNCONFIRMED+' Then call bratbot_disconnect to check again.');
   const isOwnedLive=()=>!!(ready&&!ending&&!warning&&current?.owned&&!current.closed);
   const forget=()=>notifyMemory(memory,'clear');
   // Draining can continue while a cancelled call finishes its drive cleanup.
@@ -155,10 +158,18 @@ export function windowsCamera({linked=localService,open=homeVideo,idleMs=15000,r
     }
     return !warning;
   };
+  // A process can outlive one bad Stop. A later disconnect asks Home Assistant
+  // again and clears the warning only if the stream is reported as ended.
+  async function verifyStopped(){
+    try{if(await recheck?.(AbortSignal.timeout(20000))===true)warning=false;}catch{}
+    return !warning;
+  }
   function close(){
     if(ending)return ending;
     opening?.abort();
-    ending=Promise.resolve(activeRequest).then(release).finally(()=>{ending=null;});
+    const earlier=warning;
+    ending=Promise.resolve(activeRequest).then(release)
+      .then(ok=>ok||!earlier?ok:verifyStopped()).finally(()=>{ending=null;});
     forget();
     return ending;
   }
@@ -168,15 +179,16 @@ export function windowsCamera({linked=localService,open=homeVideo,idleMs=15000,r
   }
   async function request(signal,activate,onProgress){
     if(opening||ending)return info('BUSY',reasons.BUSY);
-    if(warning)return info('STOP_UNCONFIRMED',reasons.STOP_UNCONFIRMED);
+    if(warning)return stuck();
     clearTimeout(timer);
     opening=new AbortController();
-    const stop=AbortSignal.any([signal,opening.signal,AbortSignal.timeout(475000)]);
+    // Without a browser prompt to wait for, answer before a host gives up at four minutes.
+    const stop=AbortSignal.any([signal,opening.signal,AbortSignal.timeout(savedOnly?200000:475000)]);
     let stage='registration';
     const progress=value=>{stage=value;onProgress?.(value);};
     try{
       if(current?.closed&&!await release())throw failed('STOP_UNCONFIRMED');
-      current??=await open(stop,{activate,linked,progress,...(observer?{memory:observer}:{})});
+      current??=await open(stop,{activate,linked,progress,savedOnly,...(observer?{memory:observer}:{})});
       stop.throwIfAborted();
       const sample=await current.next(stop);
       stop.throwIfAborted();
@@ -186,8 +198,8 @@ export function windowsCamera({linked=localService,open=homeVideo,idleMs=15000,r
         startedHere:!!current.owned,...sample};
     }catch(e){
       if(e?.code==='STOP_UNCONFIRMED')warning=true;
-      const stopped=await release();
-      const {code,detail}=viewerFailure(stopped?e:{code:'STOP_UNCONFIRMED'});
+      if(!await release())return {...stuck(),stage};
+      const {code,detail}=viewerFailure(e);
       return {...info(code,detail),stage};
     }finally{opening=null;}
   }
@@ -254,13 +266,14 @@ export function windowsCamera({linked=localService,open=homeVideo,idleMs=15000,r
     return track(request(signal,activate,onProgress));
   };
   return {
+    get open(){return !!(ready&&current&&!current.closed&&!ending);},
     close,isOwnedLive,
     speak:(text,signal,gainDb,voice)=>opening||ending?Promise.resolve(speechResult({state:'busy'})):track(speak(text,signal,undefined,undefined,gainDb,voice)),
     listen:(cue,seconds,signal,drive,gainDb,voice)=>opening||ending?Promise.resolve(speechResult({state:'busy'})):track(speak(cue,signal,seconds,drive,gainDb,voice)),
     start:(signal,progress)=>begin(signal,true,progress),
     frame:signal=>begin(signal,false),
     async status(signal){
-      if(warning)return info('STOP_UNCONFIRMED',reasons.STOP_UNCONFIRMED);
+      if(warning)return stuck();
       if(current&&!current.closed)return {...info('ready','Live View open.'),registered:true,startedHere:!!current.owned};
       const registered=await linked(signal);
       if(linked===localService)return {...info(registered?'service_ready':'NOT_RUNNING',registered?

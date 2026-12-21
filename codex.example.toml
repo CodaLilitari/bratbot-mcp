@@ -18,4 +18,6 @@ enabled = false
 # To enable optional review, put '--memory' after '--conversation' in args.
 # This lets the host request recent images and prior microphone replies.
 # These two modes need at least a 515 second tool timeout for browser consent.
+# Add '--saved-only' when nobody is at the PC. It never opens a browser page.
+# Add '--transcript-only' when the model cannot take sound.
 # Keep credentials, audio, PINs, session data and motion modes out of this file.

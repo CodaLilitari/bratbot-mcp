@@ -5,6 +5,7 @@ import {homeVideo,viewerDiagnostic,windowViewer} from './native/ha-viewer.mjs';
 import {managedLive,windowsCamera,viewerFailure} from './native/desktop-live.mjs';
 import {panel} from './windows-bridge.mjs';
 import {listenTurn} from './native/conversation.mjs';
+import {cameraReply} from './camera.mjs';
 
 const linked=async()=>true, signal=()=>new AbortController().signal;
 const start='button.bratbot_start_live_view',end='button.bratbot_stop_live_view';
@@ -163,6 +164,7 @@ test('an explicit listen turn separates optional WAV, transcript, and metadata, 
   assert.equal(a.isError,false);
   assert.equal(a.structuredContent.transcript,'green');
   assert.equal(a.content.length,1);
+  assert.deepEqual(JSON.parse(a.content[0].text),{source:'robot microphone',...a.structuredContent});
   assert.doesNotMatch(JSON.stringify(a),/PRIVATE|audioBlock|BQUFBQ/);
   const b=await listen(true);
   const wav=Buffer.from(b.content[1].data,'base64');
@@ -232,7 +234,9 @@ test('MCP read never starts the camera. Explicit start returns real session stat
   assert.equal((await cam.status(signal())).registered,true);
   assert.equal((await cam.frame(signal())).state,'NOT_READY');
   assert.deepEqual(f.buttons,[]);
+  assert.equal(cam.open,false);
   const first=await cam.start(signal());
+  assert.equal(cam.open,true);
   assert.equal(first.startedHere,true);
   assert.equal(first.viewerReady,true);
   assert.equal((await cam.status(signal())).viewerReady,true);
@@ -240,6 +244,7 @@ test('MCP read never starts the camera. Explicit start returns real session stat
   await wait(110);
   assert.deepEqual(f.buttons,[start,end]);
   assert.equal((await cam.status(signal())).viewerReady,false);
+  assert.equal(cam.open,false);
   await cam.close();
 });
 test('busy, failed and unacknowledged sessions cannot masquerade as live or leak vendor details',async()=>{
@@ -263,6 +268,74 @@ test('failed stop is reported and does not start another session',async()=>{
   assert.equal(await cam.close(),false);
   assert.equal((await cam.start(signal())).state,'STOP_UNCONFIRMED');
   assert.deepEqual(f.buttons,[start,end]);assert.equal(f.closed,1);
+});
+test('a later disconnect clears an unconfirmed stop only when Home Assistant reports the view has ended',async()=>{
+  const f=fixture();
+  let idle=false,checks=0;
+  const cam=windowsCamera({linked,open:f.open,recheck:async cancel=>{
+    assert.equal(cancel.aborted,false);
+    checks++;
+    if(idle==='offline')throw Error('PRIVATE');
+    return idle;
+  }});
+  await cam.start(signal());
+  f.badStop=true;
+  assert.equal(await cam.close(),false);
+  assert.equal(checks,0);
+  for(const state of [false,'offline']){
+    idle=state;
+    assert.equal(await cam.close(),false);
+    const blocked=await cam.start(signal());
+    assert.equal(blocked.state,'STOP_UNCONFIRMED');
+    assert.match(blocked.detail,/bratbot_disconnect/);
+    assert.equal((await cam.frame(signal())).state,'STOP_UNCONFIRMED');
+  }
+  assert.equal(checks,2);
+  assert.deepEqual(f.buttons,[start,end]);
+  Object.assign(f,{badStop:false,state:'idle'});
+  idle=true;
+  assert.equal(await cam.close(),true);
+  assert.equal((await cam.start(signal())).viewerReady,true);
+  assert.equal(await cam.close(),true);
+  assert.equal(checks,3);
+  assert.deepEqual(f.buttons,[start,end,start,end]);
+});
+test('a saved-only viewer asks for remembered access and explains how to add it',async()=>{
+  const f=fixture(),asked=[];
+  const viewer=savedOnly=>windowsCamera({savedOnly,open:(s,options)=>homeVideo(s,{...options,linked,
+    login:async(cancel,mode)=>{
+      asked.push(mode);
+      if(mode==='check'&&!f.remembered)throw Object.assign(Error('PRIVATE'),{code:'NO_GRANT'});
+      return f.login();
+    }})});
+  const quiet=viewer(true);
+  const missing=await quiet.start(signal());
+  assert.equal(missing.state,'NO_GRANT');
+  assert.match(missing.detail,/viewer-login\.mjs remember/);
+  assert.doesNotMatch(JSON.stringify(missing),/PRIVATE/);
+  assert.deepEqual(f.buttons,[]);
+  assert.equal(await quiet.close(),true);
+  f.remembered=true;
+  assert.equal((await quiet.start(signal())).viewerReady,true);
+  assert.equal(await quiet.close(),true);
+  f.state='idle';
+  const prompted=viewer(false);
+  assert.equal((await prompted.start(signal())).viewerReady,true);
+  assert.equal(await prompted.close(),true);
+  assert.deepEqual(asked,['check','check','open']);
+});
+test('state is readable in text as well as structured content, whichever a host passes on',()=>{
+  const view={state:'ready',detail:'Fresh.',viewerReady:true,startedHere:true,sequence:4,
+    frame:{width:864,height:480,mimeType:'image/jpeg',data:'/9j/2Q=='}};
+  const good=cameraReply(view);
+  assert.deepEqual(good.content.map(block=>block.type),['image','text']);
+  assert.deepEqual(JSON.parse(good.content[1].text),good.structuredContent);
+  assert.equal(good.structuredContent.startedHere,true);
+  assert.doesNotMatch(JSON.stringify(good.structuredContent)+good.content[1].text,/9j/);
+  const bad=cameraReply({state:'NOT_READY',detail:'No active video.',viewerReady:false});
+  assert.equal(bad.isError,true);
+  assert.equal(bad.content[0].text,'No active video.');
+  assert.deepEqual(JSON.parse(bad.content[1].text),bad.structuredContent);
 });
 test('Windows setup is explicit and missing stock readings allow only video',async()=>{
   const f=fixture();let setup=0,turns=0,ready;

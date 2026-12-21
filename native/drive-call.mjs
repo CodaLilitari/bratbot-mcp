@@ -50,7 +50,14 @@ export function callDrive(direction,signal,trial=supervisedTrial,onDispatch){
     result.state='preflight';
     // The outer scope stays alive until both releases and report cleanup finish.
     // A normal End Call only cancels pending motion, never the observer.
-    task=withSignal(signal,()=>trial(now+45000,direction,150,{signal:active,canDispatch,onDispatch})).then(report=>{
+    let report,finished=false;
+    task=withSignal(signal,async()=>{
+      report=await trial(now+45000,direction,150,{signal:active,canDispatch,onDispatch});
+      finished=true;
+    }).catch(error=>{
+      // A disconnect can land while the releases drain. Keep what they reported.
+      if(!finished)throw error;
+    }).then(()=>{
       const d=report?.delivery;
       const attempted=d?.attempted===true||report?.feedback?.submissionAttempted===true;
       const stops=d?.stops??[];

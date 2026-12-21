@@ -18,7 +18,7 @@ The client has no direct LAN mode. ECOVACS cloud availability, account region, v
 2. Follow the [Live View setup guide](https://github.com/imcdo17-cyber/home-assistant-ecovacs-live/tree/d25e318102c13ed027c15e4842d0c0ebc795dcbc). The target here is `ecovacs_live` 0.8.4. For voice, build a copy using the [voice guide](native/VOICE.md) before installing the integration. Keep a backup outside the HA configuration. For a camera-only setup, no voice extension is needed.
 3. In Home Assistant, add **ECOVACS Live View**. Sign in using the account’s region, finish email verification if requested and supply your Live View PIN there. Verify the four entities below are enabled on the same device and integration entry. If the integration generated different IDs, review which physical device they belong to before renaming them.
 4. Test Start and Stop in Home Assistant. Verify the picture changes. Close that session before testing speech. The client can join an already active feed but will not speak into it or stop it.
-5. Run `Open Bratbot Windows.cmd`, then choose **Start live view**. Review the local browser consent prompt. The client checks the entity registry before accessing video and discards the initial still. **Stop** closes the view. If a stop is unconfirmed, check the device and end Live View in Home Assistant.
+5. Run `Open Bratbot Windows.cmd`, then choose **Start live view**. Review the local browser consent prompt. The client checks the entity registry before accessing video and discards the initial still. **Stop** closes the view. If a stop is unconfirmed, check the device and end Live View in Home Assistant. In an MCP session, call `bratbot_disconnect` again afterward. With remembered viewer access it reads the status and clears the warning only if the view has ended. Otherwise restart the server.
 
 | Role | Required entity |
 | --- | --- |
@@ -55,7 +55,7 @@ Open an interactive `--conversation` server for the following sequence.
 | `bratbot_look` | `{}` | Returns another frame from an active feed. |
 | `bratbot_speak` | `{"text":"Hello. Can you hear me?"}` | Sends one line of up to 240 characters and ten seconds. |
 | `bratbot_listen` | `{"seconds":6}` | Listens for one short reply. Optional `cue` speaks first. |
-| `bratbot_disconnect` | `{}` | Releases this viewer and requests Stop for a session it started. |
+| `bratbot_disconnect` | `{}` | Releases this viewer and requests Stop for a session it started. Cancels a pending start or drive. A line or reply in progress finishes first unless you pass `{"now":true}`. |
 
 The reply normally contains text and status. Request the complete WAV with `includeAudio: true`. Without the local recognizer, a received clip can report `recognition: unavailable`. Each turn attempts to end its own call. Check any unconfirmed result in the app before another attempt.
 

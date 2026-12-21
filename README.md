@@ -6,6 +6,8 @@ This is an unofficial, experimental project for owners. The live paths use ECOVA
 
 ## New on main · 21 December 2026
 
+- **Use it from Claude.** [Add the server to Claude Desktop](CLAUDE-DESKTOP.md) with one command. The entry has no motion tools, never waits on a browser page and returns replies as text.
+- **End a session at any time.** `bratbot_disconnect` now works while another call is running. It can also clear an unconfirmed Stop once Home Assistant reports that the view has ended.
 - **Review a reply in context.** Start a conversation with [ten seconds of optional memory](REVIEW.md). Ask for the original sound and a few frames in one turn, or compare two images locally with OpenCV.
 - **Reuse browser consent.** [Remember the Home Assistant viewer](VIEWER-LOGIN.md) under your Windows account. The default is still temporary. The ECOVACS account login remains separate.
 - **Choose a voice.** Add the [Coda and Lily presets](VOICES.md), use Windows Zira, or adjust the gain for one line. A separate [speaker utility](WINDOWS.md#speaker-level) can check and change the robot’s persistent volume.
@@ -42,6 +44,14 @@ The server uses stdio. Launch it as `node server.mjs MODE` from an MCP host. Wit
 | `--supervised` | One expiring left or right tap | [Physical controls](WINDOWS.md#physical-controls) |
 | `--conversation-drive` | One short joystick tap during a voice call | Both login paths and physical supervision |
 
+Options follow the mode in any order.
+
+| Option | Works with | Effect |
+| --- | --- | --- |
+| `--memory` | Both conversation modes | Keep ten seconds of recent frames for [review](REVIEW.md) |
+| `--saved-only` | `--read-only`, `--windows-view` and both conversation modes | Use remembered access only. Never open a browser or sign-in window. |
+| `--transcript-only` | Both conversation modes | Return replies as text. Offer no recording. |
+
 The last two modes can move real hardware. Keep them out of always-on configurations. Adding `--memory` to `--conversation-drive` makes observations available around the **same single attempt**. The other modes expose no motion tool. Previewing a movement or docking command does not send it.
 
 ## Try a live connection
@@ -60,6 +70,7 @@ Use the camera and microphone only with permission from everyone affected. Frame
 | Stock X1 OMNI prototype, firmware 2.3.9, reported hardware 0.1.1 | Owner sign-in and telemetry, distinct 864 × 480 live frames, a spoken line heard by the owner, and microphone replies during the same viewing session |
 | Public Windows code | Offline MCP tests, generated camera feed, synthetic motion and tracking, viewer grant tests, local speech synthesis and English recognition on synthetic audio |
 | Public Home Assistant extension | Offline component generation, owner checks, call order, cancellation, bounded microphone replies and local Opus loopback |
+| Claude Desktop entry, disconnect and stop recovery | Offline tests and a loopback stand-in for Home Assistant. Not yet tried in Claude Desktop or with the robot. |
 | Supervised control | The prototype exercised short steering requests during a call. The public code tests all four directions with simulated responses. Physical displacement and braking time remain uncalibrated. |
 
 The public build replaces the prototype’s machine-specific registry access with four authenticated Home Assistant lookups. It has **not** been retested end to end on hardware. An accepted cloud request or a return to idle cannot confirm physical motion or braking.

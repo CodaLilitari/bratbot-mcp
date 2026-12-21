@@ -1,11 +1,13 @@
 import {transcribe} from './transcribe.mjs';
+import {facts} from '../camera.mjs';
 
 // Keep raw audio out of structuredContent and out of the normal text-only path.
 export async function listenTurn(camera,{cue,seconds=10,includeAudio=false,includeReview=false,speechGainDb,voice},signal,recognize=transcribe,drive,perception){
   const {audioBlock,...meta}=await camera.listen(cue,seconds,signal,drive,speechGainDb,voice);
   if(drive)meta.drive=await drive.finish();
   const ok=meta.state==='heard'&&!!audioBlock;
-  const content=[{type:'text',text:meta.detail}];
+  let note=meta.detail;
+  const media=[];
   if(ok){
     meta.microphone=true;
     meta.inputDevice='Bratbot';
@@ -25,24 +27,24 @@ export async function listenTurn(camera,{cue,seconds=10,includeAudio=false,inclu
       signal.throwIfAborted();
       meta.transcript=await recognize(wav.subarray(44),signal);
       meta.recognition=meta.transcript?'transcribed':'no_speech';
-      content[0].text=meta.transcript?JSON.stringify({source:'robot microphone',transcript:meta.transcript}):
-        'Audio received. No English speech recognized.';
+      note=meta.transcript?null:'Audio received. No English speech recognized.';
     }catch{
-      meta.recognition='unavailable';
-      content[0].text='Audio received. Local transcription unavailable.';
+      meta.recognition=signal.aborted?'cancelled':'unavailable';
+      if(!signal.aborted)note='Audio received. Local transcription unavailable. Setup-Speech.ps1 installs and checks it on the PC.';
     }finally{wav.fill(0);meta.recognitionMs=Math.round(performance.now()-start);}
-    signal.throwIfAborted();
-    if(includeReview&&review&&camera.isOwnedLive()){
+    // A cancelled turn returns no media. Keep the report if a tap was requested.
+    if(!drive)signal.throwIfAborted();
+    if(includeReview&&review&&!signal.aborted&&camera.isOwnedLive()){
       const {frames,startMs,endMs}=review.structuredContent;
       const replyEndMs=meta.replyEndMs;
       meta.review={frames,startMs,endMs,audio:includeAudio&&Number.isSafeInteger(replyEndMs)?
         [{startMs:replyEndMs-meta.replyMs,endMs:replyEndMs,mimeType:audioBlock.mimeType}]:[],
         timing:meta.replyTiming};
-      content.push(...review.content.filter(block=>block.type==='image'));
+      media.push(...review.content.filter(block=>block.type==='image'));
     }
-    if(includeAudio&&(!includeReview||camera.isOwnedLive()))content.push(audioBlock);
+    if(includeAudio&&!signal.aborted&&(!includeReview||camera.isOwnedLive()))media.push(audioBlock);
   }
-  if(drive)content.push({type:'text',text:JSON.stringify(meta.drive)});
   return {isError:!ok||!!drive&&(meta.drive.state!=='submitted'||meta.drive.stopResponses<2),
-    content,structuredContent:meta};
+    content:[...(note?[{type:'text',text:note}]:[]),facts(ok?{source:'robot microphone',...meta}:meta),...media],
+    structuredContent:meta};
 }

@@ -143,8 +143,16 @@ export async function viewerLogin(action,signal,provider=grants){
   finally{await provider.close(result);}
 }
 
-async function authorize(signal){
-    const result=await grants.obtain(signal);
+// Remembered access can be read back without anyone at the PC. Used to verify a
+// Stop that went unconfirmed. Never opens a browser or presses a button.
+const isIdle=st=>!st.attributes.streaming&&['idle','stopped','auto_stopped','timeout_waiting_video','error'].includes(st.state);
+export async function viewerIdle(signal,provider=grants){
+  const {state,streaming}=await viewerLogin('check',signal,provider);
+  return isIdle({state,attributes:{streaming}});
+}
+
+async function authorize(signal,mode='open'){
+    const result=await grants.obtain(signal,mode);
     return {
       get:(path,requestSignal)=>getViewer(result.access_token,path,requestSignal),
       async speak(pcm,stamp,requestSignal,seconds,progress){
@@ -274,7 +282,7 @@ export function notifyMemory(memory,method,...args){
 
 // Demand active telemetry as well as advancing MJPEG. The integration can
 // send a placeholder or a stale still every ten seconds when idle.
-export async function homeVideo(signal,{linked=localService,login=authorize,activate=false,progress=()=>{},memory}={}){
+export async function homeVideo(signal,{linked=localService,login=authorize,activate=false,progress=()=>{},memory,savedOnly=false}={}){
   notifyMemory(memory,'clear');
   signal.throwIfAborted();
   if(!await linked(signal))throw failure(linked===localService?'NOT_RUNNING':'NOT_LINKED');
@@ -282,7 +290,8 @@ export async function homeVideo(signal,{linked=localService,login=authorize,acti
   progress('authorize');
   const consent=AbortSignal.any([signal,AbortSignal.timeout(360000)]);
   let auth;
-  try{auth=await login(consent);}catch(e){throw failure(e?.code==='NOT_LINKED'?'NOT_LINKED':'SIGN_IN');}
+  try{auth=await login(consent,savedOnly?'check':'open');}
+  catch(e){throw failure(['NOT_LINKED','NO_GRANT'].includes(e?.code)?e.code:'SIGN_IN');}
   signal=AbortSignal.any([signal,AbortSignal.timeout(99000)]);
   const controller=new AbortController();
   let seq=0,last=null,closed=false,request,checked,closing,stamp,uncertain=false,received=-Infinity;
@@ -292,20 +301,19 @@ export async function homeVideo(signal,{linked=localService,login=authorize,acti
     return st;
   };
   const active=st=>st.state==='video_received'&&st.attributes.streaming;
-  const idle=st=>!st.attributes.streaming&&['idle','stopped','auto_stopped','timeout_waiting_video','error'].includes(st.state);
   const release=async()=>{
     try{
       if(!stamp)return !uncertain;
       const cancel=AbortSignal.timeout(6500);
       const st=await status(cancel);
-      if(idle(st))return true;
+      if(isIdle(st))return true;
       // Another Start supersedes this view. Never stop the replacement.
       const button=await (await auth.get('/api/states/'+startButton,cancel)).json();
       if(button.entity_id!==startButton||!Number.isFinite(Date.parse(button.state)))return false;
       if(button.state!==stamp)return true;
       await auth.press(stopButton,cancel);
       for(let i=0;i<5;i++){
-        if(idle(await status(cancel)))return true;
+        if(isIdle(await status(cancel)))return true;
         await delay(150,null,{signal:cancel});
       }
       return false;
@@ -331,7 +339,7 @@ export async function homeVideo(signal,{linked=localService,login=authorize,acti
     let st=await status(signal);
     if(!active(st)){
       if(!activate)throw failure('NOT_READY');
-      if(!idle(st))throw failure('BUSY');
+      if(!isIdle(st))throw failure('BUSY');
       signal.throwIfAborted();
       progress('starting');
       // Do not cancel an in-flight button press. Its response tells us

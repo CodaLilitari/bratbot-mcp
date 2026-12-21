@@ -49,7 +49,7 @@ export function dialog(mode,notice='') {
     child.on('error',()=>reject(new SafeFailure('Local dialog unavailable.')));
     child.on('close',code=>{
       if (code===2) return reject(new SafeFailure('Sign-in cancelled or expired.'));
-      if (code===4) return reject(new SafeFailure('No saved sign-in available.'));
+      if (code===4) return reject(new SafeFailure('No saved sign-in available. Run Read Bratbot.cmd on the PC and choose to remember the sign-in.'));
       if (code===0 && mode==='Check') return resolve(true);
       if (code===0) {
         try {

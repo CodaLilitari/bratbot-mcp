@@ -14,6 +14,7 @@ test('only opt-in drive mode accepts supervised call taps, never while disconnec
     const tool=tools.find(x=>x.name==='bratbot_drive_and_listen');
     assert.equal(!!tool,mode==='--conversation-drive');
     assert.equal(tools.find(t=>t.name==='bratbot_drive_setup')?.annotations.readOnlyHint,tool?true:undefined);
+    assert.equal(/tap in progress is released/.test(tools.find(t=>t.name==='bratbot_disconnect').description),!!tool);
     if(!tool)continue;
     assert.equal(tool.annotations.readOnlyHint,false);
     const ok={direction:'forward',supervised:true,cue:'Testing the call.'};
@@ -64,6 +65,30 @@ test('a delayed or short call, replaced video, or lost heartbeat cannot dispatch
   drive.beat(event(),ok);
   await drive.finish();
   assert.deepEqual(checks,[true,false]);
+});
+
+test('a disconnect during a tap releases it at once and keeps the report of both releases',async()=>{
+  const host=new AbortController(),seen=[];
+  const drive=callDrive('left',host.signal,async(expiry,direction,ms,gate)=>{
+    seen.push('pressed');
+    await new Promise(resolve=>gate.signal.addEventListener('abort',resolve,{once:true}));
+    await wait(15);
+    seen.push('released');
+    return {delivery:{attempted:true,stops:[{http:200},{http:200}]}};
+  });
+  const camera={isOwnedLive:()=>true,listen:async(cue,seconds,stop,handler)=>{
+    handler.beat({active:true,at:Date.now(),remaining:9000},()=>true);
+    await wait(5000,null,{signal:stop}).catch(()=>seen.push('call ended'));
+    return {state:'interrupted',detail:'Interrupted.'};
+  }};
+  const turn=listenTurn(camera,{cue:'test',seconds:10},host.signal,undefined,drive);
+  await wait(10);
+  host.abort();
+  const reply=await turn;
+  assert.deepEqual(seen,['pressed','call ended','released']);
+  assert.equal(reply.isError,true);
+  assert.deepEqual([reply.structuredContent.drive.state,reply.structuredContent.drive.stopResponses],['submitted',2]);
+  assert.match(reply.content.at(-1).text,/"stopResponses":2/);
 });
 
 test('one fragmented live response starts one tap before reply and drains release work before disconnect',async()=>{

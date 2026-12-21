@@ -1,0 +1,45 @@
+# Handoff · 21 December 2026
+
+This covers the `claude-host` branch, built on `ede193b`. It fixes three session problems and makes the server usable from Claude Desktop. No motion check, dispatch rule or timing changed. The one difference is that a disconnect can now release a tap early.
+
+## What changed
+
+| Before | Now | Where |
+| --- | --- | --- |
+| `bratbot_disconnect` was refused while another call ran. A start waiting for browser consent could hold the session for six minutes, and a late approval could still open the camera. | Disconnect cancels a pending start, read or drive, waits for its cleanup, then releases the viewer. A line or reply finishes first unless `now` is true. `bratbot_capabilities` also works during a call. | `operations.mjs`, `server.mjs` |
+| One unconfirmed Stop blocked the viewer until the process restarted. | A later disconnect reads the status with remembered access. It clears the warning only if Home Assistant reports the view as ended. | `native/desktop-live.mjs`, `native/ha-viewer.mjs` |
+| A host that passes on only `content` received an image or a sentence without the state. | Look, start, speak and listen also return their state as JSON text. | `camera.mjs`, `native/conversation.mjs` |
+| A host with nobody at the PC could only wait for a browser or sign-in window. | `--saved-only` reports missing access at once. A start gives up after 200 seconds, because owners report that Claude Desktop [stops waiting after about four minutes](https://github.com/anthropics/claude-code/issues/65643). | `server.mjs`, `native/desktop-live.mjs` |
+| Audio was offered to models that cannot take it. | `--transcript-only` removes every way to return sound. | `server.mjs` |
+| A drive cut short reported only that the result was unconfirmed. | It keeps the record of its release attempts. | `native/drive-call.mjs` |
+| No setup for Claude Desktop | `claude-config.mjs` adds, shows or removes the entry. It cannot write a motion mode. | [Guide](CLAUDE-DESKTOP.md) |
+
+A listen reply still puts a requested WAV after the text and images. A transcribed reply is now one JSON block with the transcript and call state together.
+
+## What was checked
+
+- The first three problems were reproduced on `ede193b` through real stdio, using a loopback stand-in for Home Assistant. They no longer occur on this branch.
+- 139 Node tests on Linux. 129 pass and none fail. 10 are skipped because they need Windows or the optional installs.
+- Breaking each new behavior in a copy made a test fail, 14 of 14.
+- A supervised turn still finishes its releases after the client disconnects. This used a stand-in for the turn.
+- The Python voice tests pass, including the generator against Live View 0.8.4. The voice extension itself is unchanged.
+- **Not checked:** Windows, a real Home Assistant, the robot or Claude Desktop.
+
+## Next session on the PC
+
+1. Check out this branch and run `setup.ps1`. It repeats the offline tests on Windows.
+2. Follow [Use Bratbot from Claude](CLAUDE-DESKTOP.md). Remember viewer access for this build. An earlier prototype’s saved access is separate.
+3. With the robot docked, run one short session: start, look, one cue with a six-second reply, disconnect. This would be the first full hardware check of the public build.
+4. During that session, note whether pictures arrive as pictures or as files, and how long each call takes.
+5. Interrupt one start with a disconnect, then confirm in Home Assistant that the view has ended.
+
+## Open decisions
+
+- **Forward tap without a map.** The prototype accepted one more state for a forward tap during a call: lifted, no map, position not flagged invalid. The public preflight declines it. This branch leaves that check alone. Port it only as a deliberate choice, with the owner beside the robot.
+- **Voice extension on the running instance.** The last recorded session used estimated reply timing, which points to an older copy. It works. Rebuilding it with the [voice guide](native/VOICE.md) would give measured timing.
+- **Shorter replies.** A listen always runs for its full window. Ending early on silence needs a change in the extension.
+
+## Related work elsewhere
+
+- [Live View #8](https://github.com/imcdo17-cyber/home-assistant-ecovacs-live/pull/8) and [client #2114](https://github.com/DeebotUniverse/client.py/pull/2114) were both unmerged on 21 December. The latest SDK release is still 18.9.0.
+- On-robot firmware is a separate track. Nothing here depends on it or changes the stock firmware.

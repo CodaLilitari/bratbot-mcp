@@ -132,6 +132,26 @@ test('the separate operator-present MCP exposes a one-use button only for an exp
   assert.equal(right.physicalCommandSent,false);
 });
 
+test('the server refuses unknown, repeated and misplaced options before it opens a connection',{timeout:30000},async()=>{
+  const server=fileURLToPath(new URL('./server.mjs',import.meta.url));
+  for(const args of [['--fixture','--memory'],['--offline','--saved-only'],['--read-only','--memory'],
+    ['--windows-view','--memory'],['--windows-view','--transcript-only'],['--conversation','--memory','--memory'],
+    ['--conversation','--drive'],['--conversation','--saved-only','extra'],['--supervised','1'],['--other']])
+    await assert.rejects(promisify(execFile)(process.execPath,[server,...args],{timeout:15000,windowsHide:true}),
+      {code:2},args.join(' '));
+  for(const options of [{memory:true},{transcriptOnly:true}])
+    await assert.rejects(launch('--windows-view',undefined,options),/conversation mode/);
+});
+
+test('a saved-only telemetry host cannot ask for a sign-in window',async t=>{
+  const {client,call}=await launch('--read-only',undefined,{savedOnly:true});
+  t.after(()=>client.close());
+  const connect=(await client.listTools()).tools.find(tool=>tool.name==='bratbot_connect');
+  assert.deepEqual(connect.inputSchema.properties,{});
+  assert.match(connect.description,/Never opens a sign-in window/);
+  assert.ok((await call('bratbot_connect',{savedOnly:false})).isError);
+});
+
 test('observation client prints changes without home coordinates',async()=>{
   const probe=fileURLToPath(new URL('./probe.mjs',import.meta.url));
   const {stdout}=await promisify(execFile)(process.execPath,[probe,'--fixture','--observe'],

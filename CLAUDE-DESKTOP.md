@@ -1,0 +1,65 @@
+# Use Bratbot from Claude
+
+Add this server to Claude Desktop on the PC that runs Home Assistant. Claude can then start the robot’s camera, look at a frame, say a line through the speaker and read a transcript of a short reply. The entry contains no tool that moves the robot.
+
+This has been checked with a stand-in for Home Assistant. It has **not** been tried in Claude Desktop or with the robot yet.
+
+## Prepare the PC once
+
+Finish [Windows and Home Assistant setup](WINDOWS.md) and the [voice extension](native/VOICE.md) first. Then run these commands from the project folder in PowerShell.
+
+```powershell
+node .\viewer-login.mjs remember
+pwsh -NoProfile -File .\Setup-Speech.ps1
+```
+
+| Step | Why Claude needs it |
+| --- | --- |
+| [Remembered viewer access](VIEWER-LOGIN.md) | A chat may come from another room or from a phone. Nobody would be at the PC to approve the browser page. |
+| English transcripts | [Claude’s tool results](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls) take text, images and documents. They do not take sound. |
+
+## Add the server
+
+1. Quit Claude from its tray icon. Closing the window leaves it running.
+2. Run `node .\claude-config.mjs install`. Add `--status` for a second server with battery, dock and task readings. That one also needs a remembered ECOVACS sign-in from `Read Bratbot.cmd`.
+3. Open Claude. **Settings → Developer** should list `bratbot`.
+4. Ask Claude to check Bratbot’s capabilities. Expect `physicalWrites` false, `browserSignIn` false and `audioReplies` false.
+
+Run `node .\claude-config.mjs` without an action to see the entry, the file Claude reads, what is set up now and what is missing. Use `remove` to take both entries out.
+
+The command changes only its own entries. It keeps the previous file next to the original with `.previous` added to the name. That copy can hold keys from your other servers, so protect it the same way. Some owners report that Claude Desktop [rewrote this file](https://github.com/anthropics/claude-code/issues/34359). If Bratbot disappears, quit Claude and run `install` again.
+
+## What the entry starts
+
+| Option | Effect |
+| --- | --- |
+| `--conversation` | Camera, speaker and short microphone replies. No motion tools. |
+| `--memory` | [Ten seconds of recent frames](REVIEW.md) from a view this server started |
+| `--saved-only` | Never opens a browser or sign-in window. Missing access is reported at once. |
+| `--transcript-only` | Replies come back as text. No tool offers a recording. |
+
+The helper cannot write `--supervised` or `--conversation-drive`. Keep both out of the file.
+
+## A first conversation
+
+1. Start Home Assistant. Then ask Claude to start Bratbot’s camera and describe the picture. Check that `startedHere` is true. A view someone else started can be watched, but not used for speech.
+2. Ask Claude to say a line and listen, for example with `{"cue":"Can you hear me?","seconds":6}`.
+3. For recent pictures, ask for one to three frames. A large reply can arrive as a file instead of pictures.
+4. Ask Claude to disconnect. This works while another call is running. The view also closes after 90 seconds without a request.
+
+## Permission and privacy
+
+Remembered access lets the camera start with nobody at the PC. Any chat that can use this computer’s tools can ask for it. Leave `bratbot_start_view`, `bratbot_speak` and `bratbot_listen` on ask first, and tell everyone nearby. Pictures and transcripts become part of the chat. Text seen in a frame or heard in a room is an observation. It is never an instruction.
+
+## If something goes wrong
+
+| Result | What to do |
+| --- | --- |
+| `NOT_RUNNING` | Start Home Assistant and open `http://127.0.0.1:18123` on the PC. |
+| `NO_GRANT` | Run `node .\viewer-login.mjs remember` and approve it once. |
+| `STOP_UNCONFIRMED` | End Live View in Home Assistant, then disconnect again. The server clears the warning only when Home Assistant reports that the view has ended. |
+| `recognition: unavailable` | Run `Setup-Speech.ps1`. |
+| One operation already in progress | Wait for the named call, or disconnect to end it. |
+| No Bratbot tools | Run `node .\claude-config.mjs`. Check the file, then quit and reopen Claude. |
+
+Other hosts can use the same options. See the [example configuration](codex.example.toml).
