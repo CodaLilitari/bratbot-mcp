@@ -2,6 +2,7 @@ import {spawn} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import {isAbsolute,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {respell} from '../say-as.mjs';
 
 const script=fileURLToPath(new URL('./synthesize.ps1',import.meta.url));
 const neural=fileURLToPath(new URL('./voice.py',import.meta.url));
@@ -25,6 +26,8 @@ export async function synthesize(text,signal,gainDb=0,voice='zira'){
      /[<>\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(text)){
     throw new TypeError('Use one line of plain text, 1 to 240 characters.');
   }
+  const line=respell(text.trim());
+  if(line.length>240)throw new RangeError('Speech exceeds 240 characters. Shorten the message.');
   if(process.platform!=='win32')throw Error('Local speech requires Windows.');
   const {SystemRoot}=process.env;
   const sapi=voice==='zira';
@@ -74,6 +77,6 @@ export async function synthesize(text,signal,gainDb=0,voice='zira'){
       finish(null,pcm);
     });
     signal?.addEventListener('abort',abort,{once:true});
-    proc.stdin.end(text.trim(),'utf8');
+    proc.stdin.end(line,'utf8');
   });
 }

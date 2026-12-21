@@ -14,6 +14,7 @@ This covers the `claude-host` branch, built on `ede193b`. It fixes three session
 | A drive cut short reported only that the result was unconfirmed. | It keeps the record of its release attempts. | `native/drive-call.mjs` |
 | Two local voices, one fixed default | A Red preset, and `--voice=NAME` sets the default for one host. The Claude entry uses Red. | `native/voice.py`, `native/synthesize.mjs`, `server.mjs` |
 | The voice guide linked the v1.1 model release, whose model file fails the pinned digest, so setup refused it. | It links the v1.0 release, which matches both digests. | [Voices](VOICES.md) |
+| A misread name had to be respelled in every line. | `say-as.mjs` keeps spellings on the PC and applies them to every voice. | `say-as.mjs`, `native/synthesize.mjs` |
 | No setup for Claude Desktop | `claude-config.mjs` adds, shows or removes the entry. It cannot write a motion mode. | [Guide](CLAUDE-DESKTOP.md) |
 
 A listen reply still puts a requested WAV after the text and images. A transcribed reply is now one JSON block with the transcript and call state together.
@@ -21,7 +22,7 @@ A listen reply still puts a requested WAV after the text and images. A transcrib
 ## What was checked
 
 - The first three problems were reproduced on `ede193b` through real stdio, using a loopback stand-in for Home Assistant. They no longer occur on this branch.
-- 141 Node tests on Linux. 131 pass and none fail. 10 are skipped because they need Windows or the optional installs.
+- 143 Node tests on Linux. 133 pass and none fail. 10 are skipped because they need Windows or the optional installs.
 - Breaking each new behavior in a copy made a test fail, 19 of 19.
 - A supervised turn still finishes its releases after the client disconnects. This used a stand-in for the turn.
 - The Python voice tests pass, including the generator against Live View 0.8.4. The voice extension itself is unchanged.

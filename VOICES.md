@@ -33,6 +33,16 @@ For example, `bratbot_speak` accepts the following arguments.
 
 Omitting `voice` selects Coda when the optional voices are installed and Zira otherwise. To give one host another default, start its server with `--voice=red` or any name above. The [Claude Desktop entry](CLAUDE-DESKTOP.md) uses Red. `bratbot_capabilities` reports the default in use. An explicit request for a missing voice fails. Gain ranges from −12 to +3 dB and applies to that line alone. It leaves the robot’s volume setting unchanged. Use one plain-text line of up to 240 characters. Shorten it if the audio would exceed ten seconds.
 
+## Names a voice gets wrong
+
+Give a name a spelling that sounds right. It applies to every voice from the next line on.
+
+```powershell
+node .\say-as.mjs set Siobhan Shivawn
+```
+
+Use one word of letters for each. `node .\say-as.mjs list` shows the current spellings and `remove Siobhan` undoes one. The list stays in `%LOCALAPPDATA%\BratbotMCP\say-as.json` on this PC.
+
 ## About Red
 
 Red is lower and huskier than Lily and quicker than Coda. The blend is 55% Emma, 25% Nicole and 20% Sarah, so its largest part is a British voice reading American pronunciation. It was chosen by measurement, not by ear. Sixteen blends were rendered and compared for pitch, breathiness, difference from the other two presets and how well a local recognizer understood them through a simulated small speaker. No one has heard it on the robot yet.
