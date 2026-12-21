@@ -6,7 +6,7 @@ import {EventEmitter} from 'node:events';
 import {loadClient,httpPolicy,withSignal,Reader} from './stock.mjs';
 import {buttonFeedback,checkBatteryDelivery,observeReports,verifyReportBroker,readDriveStatus,observeDriveStop,supervisedTap,idleComparison} from './x1-portal.mjs';
 import {setTimeout as wait} from 'node:timers/promises';
-import {readVideoSettings} from './x1-portal.mjs';
+import {readVideoSettings,readSpeakerLevel,setSpeakerLevel} from './x1-portal.mjs';
 
 test('X1 video settings are one fixed query and reveal only flags',async t=>{
   const axios=createRequire(runtime.resolve('ecovacs-deebot'))('axios').default;
@@ -493,4 +493,40 @@ test('idle comparison can measure jitter without disclosing a pose or legitimizi
   motionState='moving';
   assert.equal((await sample()).available,false);
   assert.deepEqual(seen,[...Array(3).fill(['getCleanInfo_V2','getPos']).flat(),'getCleanInfo_V2','getCleanInfo_V2']);
+});
+
+test('speaker control checks the initial level, firmware and range before one write with readback',async t=>{
+  const axios=createRequire(runtime.resolve('ecovacs-deebot'))('axios').default;
+  const original=axios.defaults.adapter;
+  t.after(()=>{axios.defaults.adapter=original;});
+  let volume=5,total=10,fwVer='2.3.9',drop=false;
+  const sent=[];
+  axios.defaults.adapter=async cfg=>{
+    const req=JSON.parse(cfg.data);
+    sent.push(req.cmdName);
+    if(req.cmdName==='setVolume'){
+      if(drop)throw Error('lost response');
+      volume=req.payload.body.data.volume;
+    }
+    return {config:cfg,status:200,data:{ret:'ok',resp:{
+      header:{fwVer,hwVer:'0.1.1'},body:{code:0,data:{total,volume,other:'hidden'}}}}};
+  };
+  await assert.rejects(readSpeakerLevel(fixture('wrong')));
+  await assert.rejects(setSpeakerLevel(fixture(),5,8));
+  await assert.rejects(setSpeakerLevel(fixture(),10,11));
+  assert.deepEqual(sent,[]);
+  assert.equal((await setSpeakerLevel(fixture(),4,5)).attempted,false);
+  assert.equal((await setSpeakerLevel(fixture(),5,5)).attempted,false);
+  total=100;
+  assert.equal((await setSpeakerLevel(fixture(),5,6)).attempted,false);
+  total=10;fwVer='unknown';
+  assert.equal((await setSpeakerLevel(fixture(),5,6)).attempted,false);
+  assert.deepEqual(sent.splice(0),Array(4).fill('getVolume'));
+  fwVer='2.3.9';
+  assert.deepEqual(await setSpeakerLevel(fixture(),5,7),{
+    attempted:true,before:5,after:7,verified:true,acknowledged:true});
+  assert.deepEqual(sent.splice(0),['getVolume','setVolume','getVolume']);
+  drop=true;
+  assert.equal((await setSpeakerLevel(fixture(),7,6)).verified,false);
+  assert.deepEqual(sent,['getVolume','setVolume','getVolume']);
 });

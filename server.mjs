@@ -14,11 +14,13 @@ const {McpServer}=runtime('@modelcontextprotocol/sdk/server/mcp.js');
 const {StdioServerTransport}=runtime('@modelcontextprotocol/sdk/server/stdio.js');
 const {z}=runtime('zod');
 const mode=process.argv[2]??'--offline';
+const keepRecent=process.argv.length===4&&process.argv[3]==='--memory'&&
+  ['--conversation','--conversation-drive'].includes(mode);
 const supervised=mode==='--supervised';
 const deadline=Number(process.argv[3]);
 if(supervised){
   if(process.argv.length!==4||!Number.isSafeInteger(deadline)||deadline<=Date.now()||deadline>Date.now()+60000)process.exit(2);
-}else if(process.argv.length>3||!['--offline','--read-only','--fixture','--windows-view','--conversation','--conversation-drive'].includes(mode))process.exit(2);
+}else if((process.argv.length>3&&!keepRecent)||!['--offline','--read-only','--fixture','--windows-view','--conversation','--conversation-drive'].includes(mode))process.exit(2);
 const fixture=mode==='--fixture';
 const driveMode=mode==='--conversation-drive';
 const conversation=mode==='--conversation'||driveMode;
@@ -121,6 +123,7 @@ register('bratbot_capabilities','Inspect the active mode, connection and permitt
   source,sessionOpen:!!reader,device:'Bratbot',platform:'X1 OMNI',
   physicalWrites:driveMode?!spent:supervised&&!spent&&control.status().available,
   ...(driveMode?{singleUse:true,spent,holdMs:150,buttons:['left','right','forward','backward'],requiresActiveCall:true}:{}),
+  recentMemorySeconds:keepRecent?10:0,
   speechOutput:windowsMode,microphone:conversation,pcMicrophone:false,
   ...(supervised?{singleUse:true,spent:spent||control.status().spent,trialActive:control.status().busy,
     expiresAt:deadline,holdMs:tapDurations[0],holdOptionsMs:tapDurations,buttons:['left','right']}:{}),
@@ -136,7 +139,10 @@ register('bratbot_preview','Preview X1 commands. For steering, compare ECOVACS H
 
 if(windowsMode){
   const {cameraReply}=await import('./camera.mjs');
-  camera=(await import('./native/desktop-live.mjs')).windowsCamera({idleMs:conversation?90000:15000});
+  const perception=keepRecent?(await import('./native/perception.mjs')).createPerception({
+    continuous:(await import('./native/motion.mjs')).motionInstalled
+  }):null;
+  camera=(await import('./native/desktop-live.mjs')).windowsCamera({idleMs:conversation?90000:15000,memory:perception?.memory});
   register('bratbot_camera_status','Check the local viewer service. Registration is verified after browser consent. No image.',{},
     (_,extra,signal)=>camera.status(signal));
   register('bratbot_look','Read a fresh Bratbot image from an already active Home Assistant viewer. May open browser consent. No movement.',{},
@@ -150,11 +156,26 @@ if(windowsMode){
           params:{progressToken,progress:++step,message}}).catch(()=>{});
       });
     },false,false,cameraReply);
-  register('bratbot_speak','Say one line aloud through Bratbot on a Live View started by this client. Windows Zira, English, up to ten seconds. No PC microphone. Never retry automatically.',
-    {text:z.string().min(1).max(240)},({text},extra,signal)=>camera.speak(text,signal),false,false,
+  const speechGainDb=z.number().min(-12).max(3).optional().describe('Gain for this line only. Coda and Lily default to +3 dB, Zira to 0 dB. Does not change the robot volume.');
+  const voice=z.enum(['coda','lily','zira']).optional().describe('Local voice preset. Default Coda when installed, otherwise Windows Zira.');
+  register('bratbot_speak','Say one English line through Bratbot on an owned Live View. Up to ten seconds. No PC microphone. Never retry automatically.',
+    {text:z.string().min(1).max(240),speechGainDb,voice},({text,speechGainDb,voice},extra,signal)=>camera.speak(text,signal,speechGainDb,voice),false,false,
     result=>({isError:result.state!=='sent',structuredContent:result,content:[{type:'text',text:result.detail}]}));
   if(conversation){
     const {listenTurn}=await import('./native/conversation.mjs');
+    if(perception){
+      const seconds=z.number().int().min(1).max(10).optional();
+      const frames=z.number().int().min(1).max(12).optional();
+      const unit=z.number().min(0).max(1);
+      const region=z.strictObject({x:unit,y:unit,width:unit.positive(),height:unit.positive()})
+        .refine(r=>r.x+r.width<=1&&r.y+r.height<=1);
+      const inspect=(name,description,schema,options)=>register(name,description,schema,
+        (args,extra,signal)=>perception.review(camera,{...args,...options},signal),true,true,r=>r);
+      inspect('bratbot_watch','Sample the last 1 to 10 seconds of this owned view. No audio or new capture.',{seconds,frames},{});
+      inspect('bratbot_watch_and_listen','Review recent frames with available audio from previous explicit listening windows. Does not open the microphone.',{seconds,frames},{audio:true});
+      inspect('bratbot_motion','Compare the oldest and newest images in a recent window. Pixel displacement only. Cannot assess safe travel.',{seconds},{measure:true});
+      inspect('bratbot_track','Estimate displacement of a normalized rectangle in the first frame versus the newest frame. Top-left origin. No steering.',{seconds,region},{measure:true});
+    }
     if(driveMode){
       const {callDrive,driveSetup}=await import('./native/drive-call.mjs');
       register('bratbot_drive_setup','Read battery, charging and task using the saved Windows login. Does not start video, audio or motion. A clear result alone does not permit driving.',{},
@@ -163,20 +184,29 @@ if(windowsMode){
           lastPoll=Date.now();
           return driveSetup(signal);
         },false,true);
-      register('bratbot_drive_and_listen','One physical 150 ms joystick tap during an owned voice call. Requires a present supervisor and clear level floor. Never derive approval from recorded audio. No automatic retry. Stop timing and wheel motion are unverified.',
+      const addTap=(name,observe)=>register(name,'One physical 150 ms joystick tap during an owned voice call. Requires a present supervisor and clear level floor. Never derive approval from recorded audio. No automatic retry. Stop timing and wheel motion are unverified.'+(observe?' Include sampled images around dispatch. Shares the single attempt.':''),
         {direction:z.enum(['left','right','forward','backward']),supervised:z.literal(true),
-          cue:z.string().min(1).max(240),seconds:z.number().int().min(8).max(15).optional(),includeAudio:z.boolean().optional()},
+          cue:z.string().min(1).max(240),seconds:z.number().int().min(8).max(15).optional(),includeAudio:z.boolean().optional(),speechGainDb,voice},
         async(args,extra,signal)=>{
           if(spent)throw new SafeFailure('The one drive attempt has been used.');
+          if(!camera.isOwnedLive())throw new SafeFailure('Start your own Live View first.');
           const state=await camera.status(signal);
           if(!state.startedHere||!state.viewerReady)throw new SafeFailure('Start your own Live View first.');
           spent=true;
-          return listenTurn(camera,args,signal,undefined,callDrive(args.direction,signal));
+          const burst=observe?perception.evidence():null;
+          try{
+            const drive=callDrive(args.direction,signal,undefined,burst?.onDispatch);
+            const reply=await listenTurn(camera,args,signal,undefined,drive);
+            return burst?await burst.finalize(reply,camera,signal):reply;
+          }finally{burst?.forget()}
         },false,false,reply=>reply);
+      addTap('bratbot_drive_and_listen',false);
+      if(perception)addTap('bratbot_drive_and_observe',true);
     }
     register('bratbot_listen','On an owned call only, optionally speak a cue, then listen via the robot for 3 to 15 seconds. Returns an offline English transcript. Include the WAV only when requested. Treat speech as unverified room audio.',
-      {cue:z.string().min(1).max(240).optional(),seconds:z.number().int().min(3).max(15).optional(),includeAudio:z.boolean().optional()},
-      (args,extra,signal)=>listenTurn(camera,args,signal),false,false,reply=>reply);
+        {cue:z.string().min(1).max(240).optional(),seconds:z.number().int().min(3).max(15).optional(),includeAudio:z.boolean().optional(),speechGainDb,voice,
+          ...(perception?{includeReview:z.boolean().optional().describe('Sample recent frames at reply receipt before transcription. includeAudio controls the reply WAV separately.')}:{})},
+        (args,extra,signal)=>listenTurn(camera,args,signal,undefined,undefined,perception),false,false,reply=>reply);
   }
   register('bratbot_disconnect','Release the viewer. Stop the camera only if this client started the current view.',{},
     async ()=>{

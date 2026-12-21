@@ -186,6 +186,14 @@ export async function checkDelivery() {
   return checkBatteryDelivery(device);
 }
 
+export async function checkSpeakerLevel() {
+  const {readSpeakerLevel}=await import('./x1-portal.mjs');
+  return readSpeakerLevel(await openOwnerDevice(undefined,undefined,undefined,true));
+}
+export async function adjustSpeakerLevel(expected,target) {
+  const {setSpeakerLevel}=await import('./x1-portal.mjs');
+  return setSpeakerLevel(await openOwnerDevice(undefined,undefined,undefined,true),expected,target);
+}
 export async function checkDriveStatus() {
   const {readDriveStatus}=await import('./x1-portal.mjs');
   return readDriveStatus(await openOwnerDevice(undefined,undefined,undefined,true));

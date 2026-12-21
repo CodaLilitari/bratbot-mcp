@@ -23,7 +23,12 @@ for (const mode of ['--offline','--fixture','--read-only','--windows-view']){
       const speech=tools.find(t=>t.name==='bratbot_speak');
       assert.equal(speech.annotations.readOnlyHint,false);
       assert.equal(speech.annotations.openWorldHint,true);
-      assert.deepEqual(Object.keys(speech.inputSchema.properties),['text']);
+      const {properties,required}=speech.inputSchema;
+      assert.deepEqual(Object.keys(properties),['text','speechGainDb','voice']);
+      assert.deepEqual(required,['text']);
+      assert.deepEqual(properties.voice.enum,['coda','lily','zira']);
+      assert.equal(properties.speechGainDb.minimum,-12);
+      assert.equal(properties.speechGainDb.maximum,3);
       assert.ok((await call('bratbot_speak',{text:'private',url:'other'})).isError);
       assert.ok((await call('bratbot_speak',{text:'a'.repeat(241)})).isError);
       const offline=await call('bratbot_speak',{text:'private'});

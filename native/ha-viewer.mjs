@@ -9,8 +9,9 @@ import {join} from 'node:path';
 import {once} from 'node:events';
 import {setTimeout as delay} from 'node:timers/promises';
 import {readCallStream} from './drive-call.mjs';
+import {postForm,viewerGrants} from './viewer-login.mjs';
 import {origin as HA, camera as linkedCamera, sensor as linkedSensor,
-  start as startButton, stop as stopButton, checkRegistry} from './registry.mjs';
+  start as startButton, stop as stopButton} from './registry.mjs';
 const exec=promisify(execFile);
 const exe=name=>join(process.env.SystemRoot,'System32',name);
 const failure=code=>Object.assign(new Error('Viewer unavailable.'),{code});
@@ -74,15 +75,9 @@ export async function localService(signal){
   }catch{return false;}
 }
 
-async function postForm(path,params,signal){
-  const res=await fetch(HA+path,{method:'POST',redirect:'error',signal,body:new URLSearchParams(params)});
-  if(!res.ok)throw failure('SIGN_IN');
-  return res;
-}
-
 // HA's regular IndieAuth authorization-code flow with PKCE. The browser
-// handles user consent. No tokens in argv, files, camera URLs or logs.
-async function authorize(signal){
+// handles user consent. No tokens in argv, camera URLs or logs.
+async function browserApproval(signal){
   const state=randomBytes(32).toString('base64url'),verifier=randomBytes(48).toString('base64url');
   const challenge=createHash('sha256').update(verifier).digest('base64url');
   const server=createServer({maxHeaderSize:8192,requestTimeout:5000});
@@ -118,25 +113,40 @@ async function authorize(signal){
     const code=await flow;
     const result=await (await postForm('/auth/token',{grant_type:'authorization_code',code,
       code_verifier:verifier,client_id:client},signal)).json();
-    if(!result.access_token||!result.refresh_token)throw failure('SIGN_IN');
-    const revoke=async()=>{
-      try{await postForm('/auth/revoke',{token:result.refresh_token},AbortSignal.timeout(3000));}
-      catch{}finally{delete result.refresh_token;delete result.access_token;}
-    };
-    try{
-      if(!await checkRegistry(result.access_token,signal))throw failure('NOT_LINKED');
-    }catch{
-      await revoke();
-      throw failure('NOT_LINKED');
-    }
+    return {client_id:client,access_token:result.access_token,refresh_token:result.refresh_token};
+  }finally{server.close();server.closeAllConnections();}
+}
+
+const grants=viewerGrants(browserApproval);
+async function getViewer(access,path,signal){
+  if(!['/api/states/'+linkedSensor,'/api/states/'+startButton,'/api/camera_proxy_stream/'+linkedCamera].includes(path))throw failure('NOT_LINKED');
+  const response=await fetch(HA+path,{headers:{Authorization:'Bearer '+access},
+    redirect:'error',signal,cache:'no-store'});
+  if(!response.ok){await response.body?.cancel();throw failure(response.status===401?'SIGN_IN':'NOT_READY');}
+  return response;
+}
+
+// Enrollment and checks only read status, after the same registry check used
+// for normal viewing. Do not commit a new grant if that read fails.
+export async function viewerLogin(action,signal,provider=grants){
+  if(!['remember','check','forget'].includes(action))throw failure('SIGN_IN');
+  const linked=await localService(signal);
+  if(action==='forget')return provider.forget(linked);
+  if(!linked)throw failure('NOT_LINKED');
+  let diagnostic;
+  const result=await provider.obtain(signal,action,async(access,cancel)=>{
+    const st=await (await getViewer(access,'/api/states/'+linkedSensor,cancel)).json();
+    if(st.entity_id!==linkedSensor)throw failure('NOT_LINKED');
+    diagnostic=viewerDiagnostic(st);
+  });
+  try{return {login:result.source,...diagnostic};}
+  finally{await provider.close(result);}
+}
+
+async function authorize(signal){
+    const result=await grants.obtain(signal);
     return {
-      async get(path,requestSignal){
-        if(!['/api/states/'+linkedSensor,'/api/states/'+startButton,'/api/camera_proxy_stream/'+linkedCamera].includes(path))throw failure('NOT_LINKED');
-        const response=await fetch(HA+path,{headers:{Authorization:'Bearer '+result.access_token},
-          redirect:'error',signal:requestSignal,cache:'no-store'});
-        if(!response.ok){await response.body?.cancel();throw failure('NOT_READY');}
-        return response;
-      },
+      get:(path,requestSignal)=>getViewer(result.access_token,path,requestSignal),
       async speak(pcm,stamp,requestSignal,seconds,progress){
         if(!Buffer.isBuffer(pcm)||!pcm.length||pcm.length>480000||pcm.length%2)
           return {state:'invalid_audio'};
@@ -172,13 +182,12 @@ async function authorize(signal){
         if(typeof value!=='string'||!Number.isFinite(Date.parse(value)))throw failure('NO_RECEIPT');
         return value;
       },
-      close:revoke
+      close:()=>grants.close(result)
     };
-  }finally{server.close();server.closeAllConnections();}
 }
 
 // One in-memory HA authorization for this application window. The camera
-// is still stopped on each Stop. A separate window gets its own consent.
+// is still stopped on each Stop. Separate windows acquire fresh access.
 export function windowViewer({login=authorize,linked=localService,keepMs=600000}={}){
   let session,until=0,timer,releasing,closed=false;
   async function forget(){
@@ -255,9 +264,18 @@ export async function* frames(body){
   }
 }
 
+// The local buffer is a synchronous observer. Never await a listener or let
+// its errors obstruct hangup, drive cancellation or release of the viewer.
+export function notifyMemory(memory,method,...args){
+  if(!memory)return;
+  const failed=()=>{if(method!=='clear')notifyMemory(memory,'clear');};
+  try{memory[method](...args)?.catch?.(failed);}catch{failed();}
+}
+
 // Demand active telemetry as well as advancing MJPEG. The integration can
 // send a placeholder or a stale still every ten seconds when idle.
-export async function homeVideo(signal,{linked=localService,login=authorize,activate=false,progress=()=>{}}={}){
+export async function homeVideo(signal,{linked=localService,login=authorize,activate=false,progress=()=>{},memory}={}){
+  notifyMemory(memory,'clear');
   signal.throwIfAborted();
   if(!await linked(signal))throw failure(linked===localService?'NOT_RUNNING':'NOT_LINKED');
   signal.throwIfAborted();
@@ -297,7 +315,12 @@ export async function homeVideo(signal,{linked=localService,login=authorize,acti
   const close=()=>{
     if(closed)return closing;
     closed=true;controller.abort();
+    if(stamp)notifyMemory(memory,'clear');
     return closing=release();
+  };
+  const sameStart=async cancel=>{
+    const button=await (await auth.get('/api/states/'+startButton,cancel)).json();
+    return button.entity_id===startButton&&button.state===stamp;
   };
   const checkStatus=async cancel=>{
     if(!active(await status(cancel)))throw failure('NOT_READY');
@@ -339,22 +362,33 @@ export async function homeVideo(signal,{linked=localService,login=authorize,acti
     if(!/^multipart\/x-mixed-replace;\s*boundary="?frame"?$/i.test(stream.headers.get('content-type')??''))
       throw failure('NOT_READY');
     const iter=frames(stream.body);
+    const recording=!!(stamp&&memory);
     async function next(cancel){
       if(request||closed)throw failure('NOT_READY');
       request=AbortSignal.any([cancel,AbortSignal.timeout(seq<2?10500:1800)]);
       request.addEventListener('abort',close,{once:true});
       try{
         request.throwIfAborted();
-        if(performance.now()-checked>1000)await checkStatus(request);
+        if(!recording&&performance.now()-checked>1000)await checkStatus(request);
         let packet;
         do{
           packet=await iter.next();
           request.throwIfAborted();
           if(packet.done)throw failure('NOT_READY');
         }while(packet.value.data===last);
+        const arrived=performance.now(),capturedAt=new Date().toISOString();
+        // A replacement can also report video_received. Verify our Start
+        // receipt before retaining anything and on each telemetry refresh.
+        if(recording&&seq>0&&(seq===1||performance.now()-checked>1000)){
+          await checkStatus(request);
+          if(!await sameStart(request))throw failure('NOT_READY');
+          request.throwIfAborted();
+        }
         last=packet.value.data;
-        received=performance.now();
-        return {sequence:++seq,capturedAt:new Date().toISOString(),frame:packet.value};
+        received=arrived;
+        const sample={sequence:++seq,capturedAt,frame:packet.value};
+        if(recording&&seq>1&&!closed)notifyMemory(memory,'pushFrame',{...sample,frame:{...sample.frame}});
+        return sample;
       }catch(e){void close();throw e;}
       finally{request.removeEventListener('abort',close);request=null;}
     }
@@ -378,9 +412,16 @@ export async function homeVideo(signal,{linked=localService,login=authorize,acti
       async speak(pcm,cancel,seconds,drive){
         if(closed||!stamp)return {state:'not_owned'};
         const stop=AbortSignal.any([cancel,controller.signal,AbortSignal.timeout(36000+(seconds||0)*1000)]);
-        await checkStatus(stop);
-        const button=await (await auth.get('/api/states/'+startButton,stop)).json();
-        if(button.entity_id!==startButton||button.state!==stamp)return {state:'not_owned'};
+        try{
+          await checkStatus(stop);
+          if(!await sameStart(stop)){
+            if(recording)void close();
+            return {state:'not_owned'};
+          }
+        }catch(error){
+          if(recording&&!stop.aborted)void close();
+          throw error;
+        }
         stop.throwIfAborted();
         const fresh=()=>!closed&&!stop.aborted&&performance.now()-received<950;
         if(!drive)return auth.speak(pcm,stamp,stop,seconds);

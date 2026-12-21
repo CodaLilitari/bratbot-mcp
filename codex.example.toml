@@ -15,5 +15,7 @@ enabled = false
 # For an interactive session, replace the mode of a single entry.
 # --windows-view can activate the camera and speaker through Home Assistant.
 # --conversation additionally allows short robot microphone captures.
+# To enable optional review, put '--memory' after '--conversation' in args.
+# This lets the host request recent images and prior microphone replies.
 # These two modes need at least a 515 second tool timeout for browser consent.
 # Keep credentials, audio, PINs, session data and motion modes out of this file.

@@ -1,6 +1,6 @@
 import {signIn,withSignal} from '../stock.mjs';
-import {localService,homeVideo} from './ha-viewer.mjs';
-import {synthesize} from './synthesize.mjs';
+import {localService,homeVideo,notifyMemory} from './ha-viewer.mjs';
+import {synthesize,localVoices} from './synthesize.mjs';
 
 const speechDetails={
   heard:'Received a short clip from the X1 microphone. Speech content is unverified.',
@@ -134,14 +134,22 @@ export async function managedLive(signal,{settings=savedSettings,linked=localSer
 
 // Explicit start is separate from reading. No movement, desktop captures or
 // emulator. The caller never supplies a PIN, account, URL or camera ID.
-export function windowsCamera({linked=localService,open=homeVideo,idleMs=15000,render=synthesize}={}){
-  let current,opening,timer,ending,activeRequest,warning=false;
+export function windowsCamera({linked=localService,open=homeVideo,idleMs=15000,render=synthesize,memory}={}){
+  let current,opening,timer,ending,activeRequest,warning=false,ready=false;
   const source='windows-ha-mjpeg';
   const info=(state,detail)=>({state,detail,source,viewerReady:state==='ready',audio:false,physicalWrites:false});
+  const isOwnedLive=()=>!!(ready&&!ending&&!warning&&current?.owned&&!current.closed);
+  const forget=()=>notifyMemory(memory,'clear');
+  // Draining can continue while a cancelled call finishes its drive cleanup.
+  // Block new frames immediately, even before the viewer itself is released.
+  const observer=memory&&{
+    pushFrame:sample=>{if(!ending&&!warning)return memory.pushFrame(sample);},
+    clear:forget
+  };
   const release=async()=>{
     clearTimeout(timer);
     const view=current;
-    current=null;
+    current=null;ready=false;forget();
     if(view){
       try{if(await view.close()===false)warning=true;}catch{warning=true;}
     }
@@ -151,6 +159,7 @@ export function windowsCamera({linked=localService,open=homeVideo,idleMs=15000,r
     if(ending)return ending;
     opening?.abort();
     ending=Promise.resolve(activeRequest).then(release).finally(()=>{ending=null;});
+    forget();
     return ending;
   }
   function armIdle(){
@@ -167,10 +176,11 @@ export function windowsCamera({linked=localService,open=homeVideo,idleMs=15000,r
     const progress=value=>{stage=value;onProgress?.(value);};
     try{
       if(current?.closed&&!await release())throw failed('STOP_UNCONFIRMED');
-      current??=await open(stop,{activate,linked,progress});
+      current??=await open(stop,{activate,linked,progress,...(observer?{memory:observer}:{})});
       stop.throwIfAborted();
       const sample=await current.next(stop);
       stop.throwIfAborted();
+      ready=true;
       armIdle();
       return {...info('ready','Fresh frame from the local Live View integration.'),
         startedHere:!!current.owned,...sample};
@@ -181,7 +191,8 @@ export function windowsCamera({linked=localService,open=homeVideo,idleMs=15000,r
       return {...info(code,detail),stage};
     }finally{opening=null;}
   }
-  async function speak(text,signal,seconds,drive){
+  async function speak(text,signal,seconds,drive,gainDb,voice=localVoices?'coda':'zira'){
+    gainDb??=voice==='zira'?0:3;
     if(seconds!==undefined&&(!Number.isInteger(seconds)||seconds<3||seconds>15))return speechResult(null);
     if(!current||current.closed||warning)return speechResult({state:'not_live'});
     if(!current.owned)return speechResult({state:'not_owned'});
@@ -190,7 +201,7 @@ export function windowsCamera({linked=localService,open=homeVideo,idleMs=15000,r
     const stop=AbortSignal.any([signal,opening.signal,AbortSignal.timeout(53000+(seconds||0)*1000)]);
     let pcm;
     try{
-      try{pcm=seconds&&text===undefined?Buffer.alloc(960):await render(text,stop);}
+      try{pcm=seconds&&text===undefined?Buffer.alloc(960):await render(text,stop,gainDb,voice);}
       catch(e){
         return speechResult({state:stop.aborted?'interrupted':e instanceof RangeError?'too_long':
           e instanceof TypeError?'invalid_text':'synthesis_failed'});
@@ -199,10 +210,30 @@ export function windowsCamera({linked=localService,open=homeVideo,idleMs=15000,r
       await current.next(stop);
       stop.throwIfAborted();
       if(current.closed)return speechResult({state:'not_live'});
-      const outcome=speechResult(await current.speak(pcm,stop,seconds,drive),seconds);
-      if(outcome.state==='call_stop_unconfirmed')await release();
+      const started=Date.now();
+      const raw=await current.speak(pcm,stop,seconds,drive);
+      const received=Date.now();
+      const outcome=speechResult(raw,seconds);
+      if(text!==undefined)outcome.voice=voice;
+      if(text!==undefined)outcome.speechGainDb=gainDb;
+      if(outcome.state==='call_stop_unconfirmed'||
+         (memory&&['not_owned','not_live','sign_in','admin_required'].includes(outcome.state)))await release();
+      else if(memory){
+        if(stop.aborted||!isOwnedLive()||!['sent','heard'].includes(outcome.state))forget();
+        else if(seconds&&outcome.state==='heard'&&outcome.audioBlock){
+          const {data,mimeType}=outcome.audioBlock;
+          // Older HA bridges only give us the post-hangup reply arrival.
+          const at=raw.reply_end_ms;
+          const stamped=Number.isSafeInteger(at)&&at>=started&&at<=received;
+          const endMs=stamped?at:received;
+          outcome.replyEndMs=endMs;
+          outcome.replyTiming=stamped?'last_packet':'after_hangup';
+          notifyMemory(memory,'pushAudio',{data,mimeType},endMs);
+        }
+      }
       return outcome;
     }catch{
+      forget();
       return speechResult({state:stop.aborted?'interrupted':'unconfirmed'});
     }finally{
       pcm?.fill(0);
@@ -223,9 +254,9 @@ export function windowsCamera({linked=localService,open=homeVideo,idleMs=15000,r
     return track(request(signal,activate,onProgress));
   };
   return {
-    close,
-    speak:(text,signal)=>opening||ending?Promise.resolve(speechResult({state:'busy'})):track(speak(text,signal)),
-    listen:(cue,seconds,signal,drive)=>opening||ending?Promise.resolve(speechResult({state:'busy'})):track(speak(cue,signal,seconds,drive)),
+    close,isOwnedLive,
+    speak:(text,signal,gainDb,voice)=>opening||ending?Promise.resolve(speechResult({state:'busy'})):track(speak(text,signal,undefined,undefined,gainDb,voice)),
+    listen:(cue,seconds,signal,drive,gainDb,voice)=>opening||ending?Promise.resolve(speechResult({state:'busy'})):track(speak(cue,signal,seconds,drive,gainDb,voice)),
     start:(signal,progress)=>begin(signal,true,progress),
     frame:signal=>begin(signal,false),
     async status(signal){

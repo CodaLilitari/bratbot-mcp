@@ -1,25 +1,38 @@
 import {spawn} from 'node:child_process';
-import {join} from 'node:path';
+import {existsSync} from 'node:fs';
+import {isAbsolute,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const script=fileURLToPath(new URL('./synthesize.ps1',import.meta.url));
+const neural=fileURLToPath(new URL('./voice.py',import.meta.url));
+const folder=join(process.env.LOCALAPPDATA||'','BratbotMCP','kokoro-v1');
+const python=join(folder,'venv','Scripts','python.exe');
+export const localVoices=process.platform==='win32'&&isAbsolute(folder)&&existsSync(python)&&
+  ['kokoro-v1.0.onnx','voices-v1.0.bin','venv/Lib/site-packages/kokoro_onnx/__init__.py']
+    .every(file=>existsSync(join(folder,file)));
 const maxBytes=24000*2*10;
 const cancelled=()=>new DOMException('Speech synthesis cancelled.','AbortError');
 const failed=()=>Error('Local speech synthesis failed.');
 
 // Return one complete utterance or fail. Never pass a partial phrase to the speaker.
-export async function synthesize(text,signal){
+export async function synthesize(text,signal,gainDb=0,voice='zira'){
   if(signal?.aborted)throw cancelled();
+  if(!['coda','lily','zira'].includes(voice))throw new TypeError('Unknown voice.');
+  if(!Number.isFinite(gainDb)||gainDb < -12||gainDb>3)throw new TypeError('Invalid speech gain.');
   if(typeof text!=='string'||text.length>240||!/[\p{L}\p{N}]/u.test(text)||
      /[<>\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(text)){
     throw new TypeError('Use one line of plain text, 1 to 240 characters.');
   }
   if(process.platform!=='win32')throw Error('Local speech requires Windows.');
   const {SystemRoot}=process.env;
-  const exe=join(SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
+  const sapi=voice==='zira';
+  if(!sapi&&!localVoices)throw Error('Optional local voices are not installed.');
+  const exe=sapi?join(SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'):python;
+  const args=sapi?['-NoLogo','-NoProfile','-NonInteractive','-File',script]:
+    ['-I','-B','-X','utf8',neural,folder,voice];
   return new Promise((resolve,reject)=>{
-    const proc=spawn(exe,['-NoLogo','-NoProfile','-NonInteractive','-File',script],
-      {windowsHide:true,shell:false,stdio:['pipe','pipe','ignore'],env:{SystemRoot}});
+    const proc=spawn(exe,args,{windowsHide:true,shell:false,stdio:['pipe','pipe','ignore'],
+      env:{SystemRoot,OPENBLAS_NUM_THREADS:'1',OMP_NUM_THREADS:'1'}});
     const chunks=[];
     let length=0,done=false;
     const timer=setTimeout(()=>finish(Error('Local speech synthesis timed out.')),12000);
@@ -53,8 +66,8 @@ export async function synthesize(text,signal){
       let peak=0;
       for(let i=0;i<length;i+=2)peak=Math.max(peak,Math.abs(pcm.readInt16LE(i)));
       if(!peak)return fail();
-      // One gain for the whole phrase keeps the voice's dynamics and 6 dB of headroom.
-      const gain=Math.min(2,16384/peak);
+      // One gain across the line. The loudest setting leaves about 3 dB of headroom.
+      const gain=Math.min(2,16384/peak)*10**(gainDb/20);
       for(let i=0;i<length;i+=2)pcm.writeInt16LE(Math.round(pcm.readInt16LE(i)*gain),i);
       finish(null,pcm);
     });

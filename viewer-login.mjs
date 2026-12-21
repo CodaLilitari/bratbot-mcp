@@ -1,0 +1,22 @@
+import {viewerLogin} from './native/ha-viewer.mjs';
+const action=process.argv[2];
+if(process.argv.length!==3||!['remember','check','forget'].includes(action)){
+  console.error('Use node viewer-login.mjs remember | check | forget');
+  process.exitCode=2;
+}else{
+  if(action==='remember')console.log('Remember Bratbot viewer access for this Windows account. Complete the local Home Assistant browser prompt if shown.');
+  try{
+    const result=await viewerLogin(action,AbortSignal.timeout(action==='remember'?360000:20000));
+    console.log(JSON.stringify(result));
+    if(result==='removed_locally'){
+      console.error('Removed on this PC. Server revocation unconfirmed. Review Home Assistant profile sessions.');
+      process.exitCode=3;
+    }
+  }catch(err){
+    console.error(({NOT_LINKED:'Check the dedicated Home Assistant process and Bratbot registration.',
+      VAULT:'Windows could not use the saved viewer grant.',
+      NO_GRANT:'No valid viewer grant saved. Run node viewer-login.mjs remember.'})[err?.code]??
+      'Viewer sign-in or read-only status check failed. No device operation requested.');
+    process.exitCode=1;
+  }
+}

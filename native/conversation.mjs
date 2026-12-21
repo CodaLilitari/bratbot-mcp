@@ -1,8 +1,8 @@
 import {transcribe} from './transcribe.mjs';
 
 // Keep raw audio out of structuredContent and out of the normal text-only path.
-export async function listenTurn(camera,{cue,seconds=10,includeAudio=false},signal,recognize=transcribe,drive){
-  const {audioBlock,...meta}=await camera.listen(cue,seconds,signal,drive);
+export async function listenTurn(camera,{cue,seconds=10,includeAudio=false,includeReview=false,speechGainDb,voice},signal,recognize=transcribe,drive,perception){
+  const {audioBlock,...meta}=await camera.listen(cue,seconds,signal,drive,speechGainDb,voice);
   if(drive)meta.drive=await drive.finish();
   const ok=meta.state==='heard'&&!!audioBlock;
   const content=[{type:'text',text:meta.detail}];
@@ -10,7 +10,17 @@ export async function listenTurn(camera,{cue,seconds=10,includeAudio=false},sign
     meta.microphone=true;
     meta.inputDevice='Bratbot';
     meta.pcMicrophone=false;
+    // Sample one owned view before offline recognition can age out the ring.
+    // Only the explicitly requested, complete reply WAV can accompany it.
+    let review;
+    if(includeReview&&perception&&camera.isOwnedLive()&&!signal.aborted){
+      try{
+        const entry=await perception.review(camera,{seconds:Math.min(10,seconds+1),frames:6},signal);
+        if(!entry.isError)review=entry;
+      }catch{} // A failed preview must not lose the completed call report.
+    }
     const wav=Buffer.from(audioBlock.data,'base64');
+    const start=performance.now();
     try{
       signal.throwIfAborted();
       meta.transcript=await recognize(wav.subarray(44),signal);
@@ -20,9 +30,17 @@ export async function listenTurn(camera,{cue,seconds=10,includeAudio=false},sign
     }catch{
       meta.recognition='unavailable';
       content[0].text='Audio received. Local transcription unavailable.';
-    }finally{wav.fill(0);}
+    }finally{wav.fill(0);meta.recognitionMs=Math.round(performance.now()-start);}
     signal.throwIfAborted();
-    if(includeAudio)content.push(audioBlock);
+    if(includeReview&&review&&camera.isOwnedLive()){
+      const {frames,startMs,endMs}=review.structuredContent;
+      const replyEndMs=meta.replyEndMs;
+      meta.review={frames,startMs,endMs,audio:includeAudio&&Number.isSafeInteger(replyEndMs)?
+        [{startMs:replyEndMs-meta.replyMs,endMs:replyEndMs,mimeType:audioBlock.mimeType}]:[],
+        timing:meta.replyTiming};
+      content.push(...review.content.filter(block=>block.type==='image'));
+    }
+    if(includeAudio&&(!includeReview||camera.isOwnedLive()))content.push(audioBlock);
   }
   if(drive)content.push({type:'text',text:JSON.stringify(meta.drive)});
   return {isError:!ok||!!drive&&(meta.drive.state!=='submitted'||meta.drive.stopResponses<2),

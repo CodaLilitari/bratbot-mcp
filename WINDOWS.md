@@ -27,7 +27,7 @@ The client has no direct LAN mode. ECOVACS cloud availability, account region, v
 | Start | `button.bratbot_start_live_view` |
 | Stop | `button.bratbot_stop_live_view` |
 
-**Set up camera** in the panel opens the local integration setup page. The panel keeps its browser authorization in memory for up to ten minutes between sessions and requests revocation when it closes. Use a dedicated local instance you trust. The client is fixed to loopback and does not accept an arbitrary remote server URL through MCP.
+**Set up camera** opens the local integration setup page. By default the panel keeps a temporary browser grant in memory for up to ten minutes between sessions and requests revocation when it closes. To reuse consent across processes, see [remember viewer access](VIEWER-LOGIN.md). Both paths check the same four entities. Use a dedicated local instance you trust. The client is fixed to loopback.
 
 ### If setup fails
 
@@ -38,7 +38,7 @@ The client has no direct LAN mode. ECOVACS cloud availability, account region, v
 
 ## Speech and listening
 
-Windows speech uses Microsoft Zira Desktop (English). The [voice extension](native/VOICE.md) handles the call at the robot. The client never uses the PC microphone. `Speak through Bratbot.cmd` opens a prompt for one short line, starts an owned view and attempts to close it after speaking.
+Windows speech uses Microsoft Zira Desktop (English) by default. Installing [local voice presets](VOICES.md) adds Coda and Lily and selects Coda as the default for new viewer sessions. The [voice extension](native/VOICE.md) handles the call at the robot. The client never uses the PC microphone. `Speak through Bratbot.cmd` opens a prompt for one short line, starts an owned view and attempts to close it after speaking.
 
 For local English transcription, install [uv](https://docs.astral.sh/uv/) and run the optional setup. It creates a Python 3.12 environment under the public client’s data directory and downloads a pinned model into your Hugging Face cache (about 484 MB for the weights). The setup requires internet access. Recognition after setup runs locally.
 
@@ -51,13 +51,21 @@ Open an interactive `--conversation` server for the following sequence.
 | Tool | Example input | Behavior |
 | --- | --- | --- |
 | `bratbot_camera_status` | `{}` | Checks local service availability. Registration is checked at authorization. |
-| `bratbot_start_view` | `{}` | Opens browser consent and returns a fresh frame. Check `startedHere`. |
+| `bratbot_start_view` | `{}` | Uses saved consent or asks in a browser, then returns a fresh frame. Check `startedHere`. |
 | `bratbot_look` | `{}` | Returns another frame from an active feed. |
 | `bratbot_speak` | `{"text":"Hello. Can you hear me?"}` | Sends one line of up to 240 characters and ten seconds. |
 | `bratbot_listen` | `{"seconds":6}` | Listens for one short reply. Optional `cue` speaks first. |
 | `bratbot_disconnect` | `{}` | Releases this viewer and requests Stop for a session it started. |
 
-The reply normally contains text and status. Audio is included only with `includeAudio: true`. Without the local recognizer, a received clip can report `recognition: unavailable`. Each turn attempts to end its own call. An unconfirmed result should be checked in the app before another attempt.
+The reply normally contains text and status. Request the complete WAV with `includeAudio: true`. Without the local recognizer, a received clip can report `recognition: unavailable`. Each turn attempts to end its own call. Check any unconfirmed result in the app before another attempt.
+
+For [recent frames and audio](REVIEW.md), append `--memory` after the conversation mode. This enables a rolling ten-second buffer during an owned view. A later audio review may return part of a previous explicit microphone turn even when the original response omitted sound. Leave the flag off to avoid this retention.
+
+## Speaker level
+
+For a single line use `speechGainDb` from −12 to +3. To change the robot’s persistent volume, close other controllers and run `node .\speaker.mjs` with a saved Windows owner session. Check the reported level and ten-step scale first. For example, if the current level is 5, `node .\speaker.mjs --change 5 6` requests level 6. This can also affect announcements.
+
+The utility checks the initial level, reported versions and range before a single change of at most two steps. It then reads the level back. If verification fails, check the current setting before deciding what to do. There is no automatic retry and no MCP tool for this persistent change.
 
 ## Physical controls
 
@@ -67,14 +75,16 @@ The live implementation is specific to X1 OMNI classes `1b23du` and `1vxt52`, re
 
 - The panel requires an explicit supervision check and permits one left or right tap. The separate **Bratbot In Sight** launcher relies on direct visual supervision and opens no camera.
 - `--supervised` requires an absolute expiry in Unix milliseconds as the next argument, at most 60 seconds ahead. It exposes one `bratbot_turn` attempt. The default is 150 ms. The other preset is 300 ms.
-- `--conversation-drive` is experimental. It checks ownership of the view, recent frames, active call progress and a fresh hardware preflight for a single 150 ms tap. The audio cannot grant permission. Simultaneous physical movement remains unverified.
+- `--conversation-drive` is experimental. It checks ownership of the view, recent frames, active call progress and a fresh hardware preflight for a single 150 ms tap. The audio cannot grant permission. With `--memory`, `bratbot_drive_and_observe` and `bratbot_drive_and_listen` share that single attempt. Neither measures physical stopping time.
 - The preflight checks for at least 25% battery, off-dock and idle state, expected device responses and a live reports channel. A clear preflight does not establish a clear floor. The controller schedules separate release messages and never resends a direction. Shutdown, network trouble or power loss can prevent delivery.
 
 ## Offline validation
 
 ```powershell
 $env:BRATBOT_TEST_SPEECH = '1'  # only after optional speech setup
-node --test
+$env:BRATBOT_TEST_VOICES = '1'  # only after Setup-Voices.ps1
+$env:BRATBOT_TEST_MOTION = '1'  # only after Setup-Motion.ps1
+node --test --test-concurrency=2
 pwsh -NoProfile -File .\Build-Windows.ps1
 python -I -B .\native\test_ha_speech.py
 ```
@@ -82,5 +92,7 @@ python -I -B .\native\test_ha_speech.py
 The default Node test run skips the installed-voice and recognition checks unless the variable is set. The Python generator test uses synthetic input by default. See the [voice guide](native/VOICE.md) for its additional integration and media tests. The explicit live checks in `native/verify-view.mjs` and `native/verify-speech.mjs` are outside the automated suite.
 
 ## Data and cleanup
+
+Close all clients before forgetting grants. Run `node .\viewer-login.mjs forget` for the [Home Assistant viewer](VIEWER-LOGIN.md). If remote revocation could not be confirmed, revoke the refresh token in Home Assistant too.
 
 The optional Windows remember-me setting saves an SDK session protected for the current Windows user. Other software running as that user could access it. Close clients and run `pwsh -NoProfile -File .\forget-login.ps1` to forget the local session. This leaves your separate Home Assistant configuration, including its saved account settings, unchanged. Protect HA backups. Keep screenshots, call recordings and raw diagnostics out of public issues.

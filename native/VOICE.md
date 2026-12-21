@@ -16,6 +16,10 @@ This adds one spoken line and an optional, time-limited reply to an **existing**
    The builder checks SHA-256 for `__init__.py` and `live_view.py` after normalizing line endings. It edits those two files in the copy, adds `bratbot_voice.py` and verifies every output byte. All other files pass through unchanged, including independently reviewed `client.py` and `config_flow.py` changes. Their contents are **not** authenticated by the builder. Discard incomplete output after any error.
 3. Back up your existing component outside `custom_components`. With Home Assistant stopped, place the verified output folder at `custom_components/ecovacs_live`, then restart. To undo, stop Home Assistant, replace the entire folder with your backup and restart. An upstream update may replace these hooks.
 
+## Reply timing
+
+When a reply is available, this extension returns `reply_end_ms` with the time the last nonempty block was received, in Unix milliseconds on the Home Assistant host. The Windows [review tools](../REVIEW.md) fall back to receipt after hangup for older extensions or timestamps outside the call. Clock differences and buffering limit alignment with camera images.
+
 ## One turn
 
 Use exactly one X1 nicknamed `Bratbot` (class `1b23du` or `1vxt52`). Verify that `button.bratbot_start_live_view` belongs to that robot. The caller must be an authenticated Home Assistant admin who pressed that button. Keep the existing session open with fresh video.

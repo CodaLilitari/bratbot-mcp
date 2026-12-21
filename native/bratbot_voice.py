@@ -32,6 +32,7 @@ class Reply:
         self.end = time.monotonic() + seconds
         self.limit = seconds * REPLY_RATE * 2
         self.samples = bytearray()
+        self.last_received_ms = None
         self.failed = False
         self.resampler = AudioResampler(format="s16", layout="mono", rate=REPLY_RATE)
 
@@ -45,7 +46,9 @@ class Reply:
         try:
             for out in self.resampler.resample(frame):
                 size = min(self.limit - len(self.samples), out.samples * 2)
-                self.samples.extend(bytes(out.planes[0])[:size])
+                if size:
+                    self.samples.extend(bytes(out.planes[0])[:size])
+                    self.last_received_ms = round(time.time() * 1000)
         except Exception:  # noqa: BLE001 - discard failed media without logging its contents
             self.failed = True
 
@@ -90,6 +93,7 @@ class LocalSpeechTrack(MediaStreamTrack):
             return {
                 "state": "heard",
                 "reply": base64.b64encode(window.samples).decode("ascii"),
+                "reply_end_ms": window.last_received_ms,
             }
         finally:
             self.reply = None

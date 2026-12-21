@@ -25,7 +25,7 @@ export async function driveSetup(signal,open=signIn){
 
 // No guessing based on elapsed time or the duration of a phrase. This is
 // attached to a single authenticated response and cannot reopen once lost.
-export function callDrive(direction,signal,trial=supervisedTrial){
+export function callDrive(direction,signal,trial=supervisedTrial,onDispatch){
   if(!['forward','backward','left','right'].includes(direction))throw Error('Invalid direction.');
   const loss=new AbortController();
   const active=AbortSignal.any([signal,loss.signal]);
@@ -50,7 +50,7 @@ export function callDrive(direction,signal,trial=supervisedTrial){
     result.state='preflight';
     // The outer scope stays alive until both releases and report cleanup finish.
     // A normal End Call only cancels pending motion, never the observer.
-    task=withSignal(signal,()=>trial(now+45000,direction,150,{signal:active,canDispatch})).then(report=>{
+    task=withSignal(signal,()=>trial(now+45000,direction,150,{signal:active,canDispatch,onDispatch})).then(report=>{
       const d=report?.delivery;
       const attempted=d?.attempted===true||report?.feedback?.submissionAttempted===true;
       const stops=d?.stops??[];

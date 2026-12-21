@@ -4,6 +4,14 @@ A Windows control panel and [Model Context Protocol](https://modelcontextprotoco
 
 This is an unofficial, experimental project for owners. The live paths use ECOVACS cloud services. The Windows client runs without an Android emulator. Video and voice require a separately configured Home Assistant instance.
 
+## New on main · 21 December 2026
+
+- **Review a reply in context.** Start a conversation with [ten seconds of optional memory](REVIEW.md). Ask for the original sound and a few frames in one turn, or compare two images locally with OpenCV.
+- **Reuse browser consent.** [Remember the Home Assistant viewer](VIEWER-LOGIN.md) under your Windows account. The default is still temporary. The ECOVACS account login remains separate.
+- **Choose a voice.** Add the [Coda and Lily presets](VOICES.md), use Windows Zira, or adjust the gain for one line. A separate [speaker utility](WINDOWS.md#speaker-level) can check and change the robot’s persistent volume.
+
+Read the [hardware notes](FIELD-NOTES.md) for what happened when the transcript was wrong and why the client now samples the view before recognition.
+
 ## Start with the demo
 
 Use a trusted checkout, Windows, PowerShell 7 and Node.js 22.15 or newer with npm. The optional Windows Forms panel also needs the .NET 10 SDK. Run these commands from the repository root in PowerShell.
@@ -30,10 +38,11 @@ The server uses stdio. Launch it as `node server.mjs MODE` from an MCP host. Wit
 | `--read-only` | Connect, read battery, charging, task, pose and reported versions | Windows sign-in |
 | `--windows-view` | Start or join Live View, request a frame, speak and disconnect | [Local viewer](WINDOWS.md), voice extension for speech |
 | `--conversation` | Viewer tools plus a 3–15 second robot microphone reply | [Voice extension](native/VOICE.md), optional English transcription |
+| `--conversation --memory` | Review recent frames and requested replies from a view this client started | Same as conversation, optional [OpenCV setup](REVIEW.md#compare-images) |
 | `--supervised` | One expiring left or right tap | [Physical controls](WINDOWS.md#physical-controls) |
 | `--conversation-drive` | One short joystick tap during a voice call | Both login paths and physical supervision |
 
-The last two modes can move real hardware. Keep them out of always-on configurations. The other modes expose no motion tool. Previewing a movement or docking command does not send it.
+The last two modes can move real hardware. Keep them out of always-on configurations. Adding `--memory` to `--conversation-drive` makes observations available around the **same single attempt**. The other modes expose no motion tool. Previewing a movement or docking command does not send it.
 
 ## Try a live connection
 
@@ -49,9 +58,9 @@ Use the camera and microphone only with permission from everyone affected. Frame
 | Evidence | Result |
 | --- | --- |
 | Stock X1 OMNI prototype, firmware 2.3.9, reported hardware 0.1.1 | Owner sign-in and telemetry, distinct 864 × 480 live frames, a spoken line heard by the owner, and microphone replies during the same viewing session |
-| Public Windows code | Offline MCP tests, generated camera feed, panel self-tests, Windows speech synthesis and local English recognition on synthetic audio |
+| Public Windows code | Offline MCP tests, generated camera feed, synthetic motion and tracking, viewer grant tests, local speech synthesis and English recognition on synthetic audio |
 | Public Home Assistant extension | Offline component generation, owner checks, call order, cancellation, bounded microphone replies and local Opus loopback |
-| Simultaneous driving and conversation | The live prototype reached the preflight during an active call and declined movement while charging below the battery threshold. Wheel movement during a call remains unverified. |
+| Supervised control | The prototype exercised short steering requests during a call. The public code tests all four directions with simulated responses. Physical displacement and braking time remain uncalibrated. |
 
 The public build replaces the prototype’s machine-specific registry access with four authenticated Home Assistant lookups. It has **not** been retested end to end on hardware. An accepted cloud request or a return to idle cannot confirm physical motion or braking.
 
@@ -60,6 +69,7 @@ The public build replaces the prototype’s machine-specific registry access wit
 - The stock client uses [ecovacs-deebot.js](https://github.com/mrbungle64/ecovacs-deebot.js). Its Windows owner-login adapter is adapted from [RonnyWinkler’s work](https://github.com/mrbungle64/ecovacs-deebot.js/pull/609). See [owner-login.mjs](owner-login.mjs) for the source revision.
 - Camera support builds on [ECOVACS Live View](https://github.com/imcdo17-cyber/home-assistant-ecovacs-live) and [deebot-client](https://github.com/DeebotUniverse/client.py). For standalone account setup, see [Live View PR #8](https://github.com/imcdo17-cyber/home-assistant-ecovacs-live/pull/8) and [Nahuel-BM’s SDK PR #2114](https://github.com/DeebotUniverse/client.py/pull/2114). Older SDK versions can still hit email error `0003`.
 - Optional recognition uses [faster-whisper](https://github.com/SYSTRAN/faster-whisper) and the [small.en model](https://huggingface.co/Systran/faster-whisper-small.en).
+- Optional synthesis uses [Kokoro ONNX](https://github.com/thewh1teagle/kokoro-onnx). Local frame comparison uses [OpenCV](https://opencv.org/) and [NumPy](https://numpy.org/). The repository ships no model weights or household recordings.
 - This project is distributed under [GPL-3.0-only](LICENSE). Upstream components, models and third-party packages retain their own notices and licenses.
 
 For a bug report, share the model, versions, mode and the failing stage. Remove credentials, device identifiers, images, map coordinates, audio, transcripts, browser data and raw cloud responses.

@@ -60,7 +60,32 @@ function oneBatteryRead(session,td) {
   return readOnce(session,new sdk.GetBatteryState(),td);
 }
 
-const getters=new Set(['getBattery','getChargeState','getCleanInfo_V2','getPos','getRelocationState','getWorkState','getError','getLiveLaunchPwdState']);
+const getters=new Set(['getBattery','getChargeState','getCleanInfo_V2','getPos','getRelocationState','getWorkState','getError','getLiveLaunchPwdState','getVolume']);
+
+export async function readSpeakerLevel(device){
+  return readOnce(validate(device),new sdk.GetVolume());
+}
+// Compare before changing. Use only the reported X1 ten-step volume control.
+// Never repeat a write if the response was lost. Read the actual level back.
+export async function setSpeakerLevel(device,expected,target){
+  const session=validate(device);
+  const valid=n=>Number.isInteger(n)&&n>=0&&n<=10;
+  if(!valid(expected)||!valid(target)||Math.abs(expected-target)>2)
+    throw new SafeFailure('Expected a change of at most two levels on a ten-step volume scale.');
+  const level=reply=>reply.accepted===true&&reply.deviceCode===0&&reply.versionMatch===true&&
+    reply.total===10&&valid(reply.volume)?reply.volume:null;
+  const before=level(await readSpeakerLevel(device));
+  if(before!==expected||before===target)return {attempted:false,before};
+  const command=new sdk.SetVolume(target),params=sdk.getRequestObject(session,command);
+  const fields=params.payload?.body?.data;
+  if(params.cmdName!=='setVolume'||params.td!=='q'||fields?.volume!==target||
+      Object.keys(fields).some(key=>!['volume','id'].includes(key)))
+    throw new SafeFailure('Unexpected volume request.');
+  const sent=await postOnce(session,command,params);
+  await wait(600);
+  const after=level(await readSpeakerLevel(device));
+  return {attempted:true,before,after,verified:after===target,acknowledged:sent.accepted===true&&sent.deviceCode===0};
+}
 const flag=value=>[1,'1',true,'true','on'].includes(value)?true:
   [0,'0',false,'false','off'].includes(value)?false:null;
 
@@ -78,6 +103,8 @@ const validLabel=value=>Number.isSafeInteger(value)||typeof value==='boolean'||
 
 function summarize(name,data){
   switch(name){
+    case 'getVolume':return {volume:Number.isInteger(data?.volume)?data.volume:null,
+      total:Number.isInteger(data?.total)?data.total:null};
     case 'getLiveLaunchPwdState':return {launchFlag:flag(data?.state),pinConfigured:flag(data?.hasPwd)};
     case 'getError': {
       const codes=Array.isArray(data?.code)?data.code:[data?.code];
@@ -248,7 +275,11 @@ async function driveTrial(session,signal,mark,kind,window) {
         return {before,attempted:false,reason:'Call or video no longer fresh at dispatch'};
       // Losing voice or video releases the button. Keep the report listener alive
       // independently so we can still observe the return to idle.
-      submission=await runPulse(session,AbortSignal.any([signal,voice.signal]),mark,direction,150);
+      const pulse=runPulse(session,AbortSignal.any([signal,voice.signal]),mark,direction,150);
+      // Observe only after runPulse has scheduled both releases. Diagnostics
+      // never await inference on the steering or release path.
+      try{voice.onDispatch?.();}catch{}
+      submission=await pulse;
     }else{
       submission=await runPulse(session,signal,mark,kind===supervisedRight?'right':'left',window.holdMs);
     }

@@ -84,6 +84,7 @@ async def main():
         assert progress[-1] == {"active": False}
         assert result["state"] == "heard" and result["callClosed"]
         assert cloud.events == ["query", 1, "query", 0]
+        assert isinstance(result["reply_end_ms"], int) and result["reply_end_ms"] > 0
         raw = base64.b64decode(result["reply"], validate=True)
         assert len(raw) == 3 * 32000 and max(array("h", raw)) > 4800
         assert track.reply is None
