@@ -26,7 +26,8 @@ for (const mode of ['--offline','--fixture','--read-only','--windows-view']){
       const {properties,required}=speech.inputSchema;
       assert.deepEqual(Object.keys(properties),['text','speechGainDb','voice']);
       assert.deepEqual(required,['text']);
-      assert.deepEqual(properties.voice.enum,['coda','lily','zira']);
+      assert.deepEqual(properties.voice.enum,['coda','lily','red','zira']);
+      assert.match(properties.voice.description,/Default Coda when installed/);
       assert.equal(properties.speechGainDb.minimum,-12);
       assert.equal(properties.speechGainDb.maximum,3);
       assert.ok((await call('bratbot_speak',{text:'private',url:'other'})).isError);
@@ -136,7 +137,8 @@ test('the server refuses unknown, repeated and misplaced options before it opens
   const server=fileURLToPath(new URL('./server.mjs',import.meta.url));
   for(const args of [['--fixture','--memory'],['--offline','--saved-only'],['--read-only','--memory'],
     ['--windows-view','--memory'],['--windows-view','--transcript-only'],['--conversation','--memory','--memory'],
-    ['--conversation','--drive'],['--conversation','--saved-only','extra'],['--supervised','1'],['--other']])
+    ['--conversation','--drive'],['--conversation','--voice=other'],['--conversation','--voice'],
+    ['--windows-view','--voice=red','--voice=coda'],['--read-only','--voice=red'],['--conversation','--saved-only','extra'],['--supervised','1'],['--other']])
     await assert.rejects(promisify(execFile)(process.execPath,[server,...args],{timeout:15000,windowsHide:true}),
       {code:2},args.join(' '));
   for(const options of [{memory:true},{transcriptOnly:true}])

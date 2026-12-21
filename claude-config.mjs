@@ -8,7 +8,7 @@ import {localService} from './native/ha-viewer.mjs';
 const server=fileURLToPath(new URL('./server.mjs',import.meta.url));
 const file='claude_desktop_config.json';
 const modes=Object.freeze({
-  bratbot:['--conversation','--memory','--saved-only','--transcript-only'],
+  bratbot:['--conversation','--memory','--saved-only','--transcript-only','--voice=red'],
   'bratbot-status':['--read-only','--saved-only']
 });
 const exists=path=>stat(path).then(()=>true,()=>false);

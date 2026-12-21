@@ -1,10 +1,10 @@
 # Optional local voices
 
-The Windows speaker can use Microsoft Zira Desktop (English US) out of the box if that voice is installed. For two more English presets, install Kokoro locally. Coda and Lily blend stock voice styles with different rates and pitch settings. Neither requires a recording or voice sample.
+The Windows speaker can use Microsoft Zira Desktop (English US) out of the box if that voice is installed. For three more English presets, install Kokoro locally. Coda, Lily and Red blend stock voice styles with different rates and pitch settings. None requires a recording or voice sample.
 
 ## Install and verify
 
-1. Complete the [Windows setup](README.md) and put [uv](https://docs.astral.sh/uv/) on PATH. Download [kokoro-v1.0.onnx](https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx) and [voices-v1.0.bin](https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin) from the **model-files-v1.1** release of [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx). Keep both original filenames in one folder outside the checkout.
+1. Complete the [Windows setup](README.md) and put [uv](https://docs.astral.sh/uv/) on PATH. Download [kokoro-v1.0.onnx](https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx) and [voices-v1.0.bin](https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin) from the **model-files-v1.0** release of [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx). Keep both original filenames in one folder outside the checkout. The newer model-files-v1.1 release reuses the name `kokoro-v1.0.onnx` for a different file, and setup refuses it.
 2. In PowerShell 7 at the repository root, replace the example directory with that folder.
 
    ```powershell
@@ -29,5 +29,10 @@ For example, `bratbot_speak` accepts the following arguments.
 | `zira` | Windows Zira Desktop | 0 |
 | `coda` | Kokoro blend | +3 |
 | `lily` | Kokoro blend | +3 |
+| `red` | Kokoro blend | +3 |
 
-Omitting `voice` selects Coda when the optional voices are installed and Zira otherwise. An explicit request for a missing voice fails. Gain ranges from −12 to +3 dB and applies to that line alone. It leaves the robot’s volume setting unchanged. Use one plain-text line of up to 240 characters. Shorten it if the audio would exceed ten seconds.
+Omitting `voice` selects Coda when the optional voices are installed and Zira otherwise. To give one host another default, start its server with `--voice=red` or any name above. The [Claude Desktop entry](CLAUDE-DESKTOP.md) uses Red. `bratbot_capabilities` reports the default in use. An explicit request for a missing voice fails. Gain ranges from −12 to +3 dB and applies to that line alone. It leaves the robot’s volume setting unchanged. Use one plain-text line of up to 240 characters. Shorten it if the audio would exceed ten seconds.
+
+## About Red
+
+Red is lower and huskier than Lily and quicker than Coda. The blend is 55% Emma, 25% Nicole and 20% Sarah, so its largest part is a British voice reading American pronunciation. It was chosen by measurement, not by ear. Sixteen blends were rendered and compared for pitch, breathiness, difference from the other two presets and how well a local recognizer understood them through a simulated small speaker. No one has heard it on the robot yet.

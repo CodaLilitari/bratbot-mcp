@@ -10,6 +10,8 @@ const python=join(folder,'venv','Scripts','python.exe');
 export const localVoices=process.platform==='win32'&&isAbsolute(folder)&&existsSync(python)&&
   ['kokoro-v1.0.onnx','voices-v1.0.bin','venv/Lib/site-packages/kokoro_onnx/__init__.py']
     .every(file=>existsSync(join(folder,file)));
+// Every name except Zira needs a profile in voice.py.
+export const voices=Object.freeze(['coda','lily','red','zira']);
 const maxBytes=24000*2*10;
 const cancelled=()=>new DOMException('Speech synthesis cancelled.','AbortError');
 const failed=()=>Error('Local speech synthesis failed.');
@@ -17,7 +19,7 @@ const failed=()=>Error('Local speech synthesis failed.');
 // Return one complete utterance or fail. Never pass a partial phrase to the speaker.
 export async function synthesize(text,signal,gainDb=0,voice='zira'){
   if(signal?.aborted)throw cancelled();
-  if(!['coda','lily','zira'].includes(voice))throw new TypeError('Unknown voice.');
+  if(!voices.includes(voice))throw new TypeError('Unknown voice.');
   if(!Number.isFinite(gainDb)||gainDb < -12||gainDb>3)throw new TypeError('Invalid speech gain.');
   if(typeof text!=='string'||text.length>240||!/[\p{L}\p{N}]/u.test(text)||
      /[<>\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(text)){

@@ -37,6 +37,7 @@ The command changes only its own entries. It keeps the previous file next to the
 | `--memory` | [Ten seconds of recent frames](REVIEW.md) from a view this server started |
 | `--saved-only` | Never opens a browser or sign-in window. Missing access is reported at once. |
 | `--transcript-only` | Replies come back as text. No tool offers a recording. |
+| `--voice=red` | Claude speaks in the [Red preset](VOICES.md) when the optional voices are installed, otherwise in Windows Zira. |
 
 The helper cannot write `--supervised` or `--conversation-drive`. Keep both out of the file.
 

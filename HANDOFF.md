@@ -12,6 +12,8 @@ This covers the `claude-host` branch, built on `ede193b`. It fixes three session
 | A host with nobody at the PC could only wait for a browser or sign-in window. | `--saved-only` reports missing access at once. A start gives up after 200 seconds, because owners report that Claude Desktop [stops waiting after about four minutes](https://github.com/anthropics/claude-code/issues/65643). | `server.mjs`, `native/desktop-live.mjs` |
 | Audio was offered to models that cannot take it. | `--transcript-only` removes every way to return sound. | `server.mjs` |
 | A drive cut short reported only that the result was unconfirmed. | It keeps the record of its release attempts. | `native/drive-call.mjs` |
+| Two local voices, one fixed default | A Red preset, and `--voice=NAME` sets the default for one host. The Claude entry uses Red. | `native/voice.py`, `native/synthesize.mjs`, `server.mjs` |
+| The voice guide linked the v1.1 model release, whose model file fails the pinned digest, so setup refused it. | It links the v1.0 release, which matches both digests. | [Voices](VOICES.md) |
 | No setup for Claude Desktop | `claude-config.mjs` adds, shows or removes the entry. It cannot write a motion mode. | [Guide](CLAUDE-DESKTOP.md) |
 
 A listen reply still puts a requested WAV after the text and images. A transcribed reply is now one JSON block with the transcript and call state together.
@@ -19,10 +21,11 @@ A listen reply still puts a requested WAV after the text and images. A transcrib
 ## What was checked
 
 - The first three problems were reproduced on `ede193b` through real stdio, using a loopback stand-in for Home Assistant. They no longer occur on this branch.
-- 139 Node tests on Linux. 129 pass and none fail. 10 are skipped because they need Windows or the optional installs.
-- Breaking each new behavior in a copy made a test fail, 14 of 14.
+- 141 Node tests on Linux. 131 pass and none fail. 10 are skipped because they need Windows or the optional installs.
+- Breaking each new behavior in a copy made a test fail, 19 of 19.
 - A supervised turn still finishes its releases after the client disconnects. This used a stand-in for the turn.
 - The Python voice tests pass, including the generator against Live View 0.8.4. The voice extension itself is unchanged.
+- The Red preset ran through `voice.py` on Linux with the pinned model. A local recognizer got all eight test lines right. It is as loud as Coda at the same gain.
 - **Not checked:** Windows, a real Home Assistant, the robot or Claude Desktop.
 
 ## Next session on the PC
@@ -30,7 +33,7 @@ A listen reply still puts a requested WAV after the text and images. A transcrib
 1. Check out this branch and run `setup.ps1`. It repeats the offline tests on Windows.
 2. Follow [Use Bratbot from Claude](CLAUDE-DESKTOP.md). Remember viewer access for this build. An earlier prototype’s saved access is separate.
 3. With the robot docked, run one short session: start, look, one cue with a six-second reply, disconnect. This would be the first full hardware check of the public build.
-4. During that session, note whether pictures arrive as pictures or as files, and how long each call takes.
+4. During that session, note whether pictures arrive as pictures or as files, how long each call takes and how the Red voice sounds through the robot.
 5. Interrupt one start with a disconnect, then confirm in Home Assistant that the view has ended.
 
 ## Open decisions

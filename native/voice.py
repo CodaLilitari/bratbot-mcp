@@ -7,6 +7,7 @@ import sys
 PROFILES = {
     "coda": ({"af_kore": .45, "af_bella": .25, "af_nicole": .20, "af_aoede": .10}, .95, .958),
     "lily": ({"af_heart": .64, "af_bella": .24, "af_nova": .12}, .94, 1.0),
+    "red": ({"bf_emma": .55, "af_nicole": .25, "af_sarah": .20}, 1.05, .94),
 }
 
 

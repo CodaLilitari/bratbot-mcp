@@ -7,6 +7,7 @@ import { EventEmitter } from 'node:events';
 import { controlWindow } from './control-window.mjs';
 import { operations } from './operations.mjs';
 import { tapDurations } from './x1-video.mjs';
+import { voices } from './native/synthesize.mjs';
 
 // Reserve stdout for the MCP transport and keep provider messages off stderr.
 const quiet=new Writable({write(chunk,encoding,done){done();}});
@@ -22,19 +23,23 @@ const conversation=mode==='--conversation'||driveMode;
 const windowsMode=mode==='--windows-view'||conversation;
 const supervised=mode==='--supervised';
 const deadline=Number(options[0]);
+const chosen=options.filter(option=>option.startsWith('--voice='));
 if(supervised){
   if(options.length!==1||!Number.isSafeInteger(deadline)||deadline<=Date.now()||deadline>Date.now()+60000)process.exit(2);
 }else{
-  const allowed=conversation?['--memory','--saved-only','--transcript-only']:
-    windowsMode||mode==='--read-only'?['--saved-only']:[];
+  const allowed=[...(conversation?['--memory','--transcript-only']:[]),
+    ...(windowsMode?voices.map(name=>'--voice='+name):[]),
+    ...(windowsMode||mode==='--read-only'?['--saved-only']:[])];
   if(!['--offline','--read-only','--fixture','--windows-view','--conversation','--conversation-drive'].includes(mode)||
-     new Set(options).size!==options.length||options.some(option=>!allowed.includes(option)))process.exit(2);
+     new Set(options).size!==options.length||chosen.length>1||options.some(option=>!allowed.includes(option)))process.exit(2);
 }
 const keepRecent=options.includes('--memory');
 // For hosts nobody is sitting beside. No tool opens a browser or sign-in window.
 const savedOnly=options.includes('--saved-only');
 // For hosts whose model cannot take sound. Return the transcript, never a WAV.
 const transcriptOnly=options.includes('--transcript-only');
+// The voice this host speaks in unless a single line asks for another.
+const hostVoice=chosen[0]?.slice('--voice='.length)??'coda';
 let camera;
 const control=supervised?controlWindow(deadline):null;
 const online=mode==='--read-only';
@@ -136,7 +141,7 @@ async function disconnect(now,release){
 register('bratbot_capabilities','Inspect the active mode, connection and permitted actions. Works while another call is running.',{},()=>({
   source,sessionOpen:windowsMode?camera.open:!!reader,device:'Bratbot',platform:'X1 OMNI',
   inProgress:slot.current,
-  ...(windowsMode?{browserSignIn:!savedOnly,audioReplies:conversation&&!transcriptOnly}:{}),
+  ...(windowsMode?{browserSignIn:!savedOnly,audioReplies:conversation&&!transcriptOnly,defaultVoice:camera.defaultVoice}:{}),
   physicalWrites:driveMode?!spent:supervised&&!spent&&control.status().available,
   ...(driveMode?{singleUse:true,spent,holdMs:150,buttons:['left','right','forward','backward'],requiresActiveCall:true}:{}),
   recentMemorySeconds:keepRecent?10:0,
@@ -158,7 +163,7 @@ if(windowsMode){
   const perception=keepRecent?(await import('./native/perception.mjs')).createPerception({
     continuous:(await import('./native/motion.mjs')).motionInstalled
   }):null;
-  camera=(await import('./native/desktop-live.mjs')).windowsCamera({idleMs:conversation?90000:15000,memory:perception?.memory,savedOnly});
+  camera=(await import('./native/desktop-live.mjs')).windowsCamera({idleMs:conversation?90000:15000,memory:perception?.memory,savedOnly,voice:hostVoice});
   const consent=savedOnly?' Uses remembered viewer access and never opens a browser.':' May open browser consent on the PC.';
   register('bratbot_camera_status','Check the local viewer service. Registration is verified after browser consent. No image.',{},
     (_,extra,signal)=>camera.status(signal));
@@ -173,8 +178,9 @@ if(windowsMode){
           params:{progressToken,progress:++step,message}}).catch(()=>{});
       });
     },false,false,cameraReply);
-  const speechGainDb=z.number().min(-12).max(3).optional().describe('Gain for this line only. Coda and Lily default to +3 dB, Zira to 0 dB. Does not change the robot volume.');
-  const voice=z.enum(['coda','lily','zira']).optional().describe('Local voice preset. Default Coda when installed, otherwise Windows Zira.');
+  const speechGainDb=z.number().min(-12).max(3).optional().describe('Gain for this line only. Zira defaults to 0 dB, the other voices to +3 dB. Does not change the robot volume.');
+  const usual=hostVoice[0].toUpperCase()+hostVoice.slice(1);
+  const voice=z.enum(voices).optional().describe('Local voice preset. Default '+usual+(hostVoice==='zira'?'.':' when installed, otherwise Windows Zira.'));
   register('bratbot_speak','Say one English line through Bratbot on an owned Live View. Up to ten seconds. No PC microphone. Never retry automatically.',
     {text:z.string().min(1).max(240),speechGainDb,voice},({text,speechGainDb,voice},extra,signal)=>camera.speak(text,signal,speechGainDb,voice),false,false,
     result=>({isError:result.state!=='sent',structuredContent:result,content:[{type:'text',text:result.detail},facts(result)]}));

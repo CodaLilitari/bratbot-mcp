@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {synthesize,localVoices} from './native/synthesize.mjs';
+import {readFile} from 'node:fs/promises';
+import {synthesize,localVoices,voices} from './native/synthesize.mjs';
 
 const line="Hello there. This is a test. Can you hear me?";
 const windows={skip:process.platform!=='win32'||process.env.BRATBOT_TEST_SPEECH!=='1',timeout:15000};
@@ -30,21 +31,33 @@ test('voice and gain validation precede rendering',async()=>{
     await assert.rejects(synthesize(line,undefined,gain),TypeError);
 });
 
+test('every listed preset has a complete blend of stock voices within safe speed and pitch',async()=>{
+  const source=await readFile(new URL('./native/voice.py',import.meta.url),'utf8');
+  const profiles=[...source.matchAll(/^ {4}"(\w+)": \(\{(.+?)\}, ([\d.]+), ([\d.]+)\),$/gm)];
+  assert.deepEqual(profiles.map(([,name])=>name).sort(),voices.filter(name=>name!=='zira').sort());
+  for(const [,name,blend,speed,pitch] of profiles){
+    const parts=[...blend.matchAll(/"([ab][fm]_[a-z]+)": ([\d.]+)/g)];
+    assert.ok(parts.length>1,name);
+    assert.ok(Math.abs(parts.reduce((sum,[,,weight])=>sum+Number(weight),0)-1)<1e-9,name);
+    assert.ok(speed>=.9&&speed<=1.1&&pitch>=.92&&pitch<=1,name);
+  }
+});
+
 test('explicit missing voices never silently substitute Zira',
   {skip:process.platform!=='win32'||localVoices},async()=>{
-  for(const voice of ['coda','lily'])
+  for(const voice of ['coda','lily','red'])
     await assert.rejects(synthesize(line,undefined,0,voice),/not installed/);
 });
 
-test('both installed Kokoro presets return distinct bounded PCM without playback',neural,async()=>{
+test('installed Kokoro presets return distinct bounded PCM without playback',neural,async()=>{
   assert.ok(localVoices,'Install the optional voices first.');
-  let previous;
-  for(const voice of ['coda','lily']){
+  const heard=[];
+  for(const voice of ['coda','lily','red']){
     const pcm=await synthesize(line,undefined,0,voice);
     assert.ok(pcm.length>48000&&pcm.length<=480000&&pcm.length%2===0);
-    assert.ok(!previous||!pcm.equals(previous));
+    assert.ok(heard.every(other=>!pcm.equals(other)));
     assert.equal(peakOf(pcm),16384);
-    previous=pcm;
+    heard.push(pcm);
   }
 });
 

@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {configure,entries,findConfig,installed,readiness} from './claude-config.mjs';
 import {runtime} from './runtime.mjs';
+import {localVoices} from './native/synthesize.mjs';
 
 const name='claude_desktop_config.json';
 async function folder(t){
@@ -84,6 +85,8 @@ test('the written entries start servers that cannot move the robot, open a promp
     if(server==='bratbot'){
       assert.equal(caps.browserSignIn,false);
       assert.equal(caps.audioReplies,false);
+      assert.equal(caps.defaultVoice,localVoices?'red':'zira');
+      assert.match(tools.find(tool=>tool.name==='bratbot_speak').inputSchema.properties.voice.description,/Default Red when installed/);
       assert.equal(caps.recentMemorySeconds,10);
       assert.equal(tools.some(tool=>tool.name==='bratbot_watch_and_listen'),false);
       const listen=tools.find(tool=>tool.name==='bratbot_listen');

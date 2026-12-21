@@ -136,7 +136,8 @@ export async function managedLive(signal,{settings=savedSettings,linked=localSer
 // Explicit start is separate from reading. No movement, desktop captures or
 // emulator. The caller never supplies a PIN, account, URL or camera ID.
 export function windowsCamera({linked=localService,open=homeVideo,idleMs=15000,render=synthesize,memory,
-    savedOnly=false,recheck=open===homeVideo?viewerIdle:null}={}){
+    savedOnly=false,recheck=open===homeVideo?viewerIdle:null,voice:preferred='coda'}={}){
+  const usual=localVoices?preferred:'zira';
   let current,opening,timer,ending,activeRequest,warning=false,ready=false;
   const source='windows-ha-mjpeg';
   const info=(state,detail)=>({state,detail,source,viewerReady:state==='ready',audio:false,physicalWrites:false});
@@ -203,7 +204,7 @@ export function windowsCamera({linked=localService,open=homeVideo,idleMs=15000,r
       return {...info(code,detail),stage};
     }finally{opening=null;}
   }
-  async function speak(text,signal,seconds,drive,gainDb,voice=localVoices?'coda':'zira'){
+  async function speak(text,signal,seconds,drive,gainDb,voice=usual){
     gainDb??=voice==='zira'?0:3;
     if(seconds!==undefined&&(!Number.isInteger(seconds)||seconds<3||seconds>15))return speechResult(null);
     if(!current||current.closed||warning)return speechResult({state:'not_live'});
@@ -267,7 +268,7 @@ export function windowsCamera({linked=localService,open=homeVideo,idleMs=15000,r
   };
   return {
     get open(){return !!(ready&&current&&!current.closed&&!ending);},
-    close,isOwnedLive,
+    close,isOwnedLive,defaultVoice:usual,
     speak:(text,signal,gainDb,voice)=>opening||ending?Promise.resolve(speechResult({state:'busy'})):track(speak(text,signal,undefined,undefined,gainDb,voice)),
     listen:(cue,seconds,signal,drive,gainDb,voice)=>opening||ending?Promise.resolve(speechResult({state:'busy'})):track(speak(cue,signal,seconds,drive,gainDb,voice)),
     start:(signal,progress)=>begin(signal,true,progress),

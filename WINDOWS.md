@@ -38,7 +38,7 @@ The client has no direct LAN mode. ECOVACS cloud availability, account region, v
 
 ## Speech and listening
 
-Windows speech uses Microsoft Zira Desktop (English) by default. Installing [local voice presets](VOICES.md) adds Coda and Lily and selects Coda as the default for new viewer sessions. The [voice extension](native/VOICE.md) handles the call at the robot. The client never uses the PC microphone. `Speak through Bratbot.cmd` opens a prompt for one short line, starts an owned view and attempts to close it after speaking.
+Windows speech uses Microsoft Zira Desktop (English) by default. Installing [local voice presets](VOICES.md) adds Coda, Lily and Red and selects Coda as the default for new viewer sessions. The [voice extension](native/VOICE.md) handles the call at the robot. The client never uses the PC microphone. `Speak through Bratbot.cmd` opens a prompt for one short line, starts an owned view and attempts to close it after speaking.
 
 For local English transcription, install [uv](https://docs.astral.sh/uv/) and run the optional setup. It creates a Python 3.12 environment under the public client’s data directory and downloads a pinned model into your Hugging Face cache (about 484 MB for the weights). The setup requires internet access. Recognition after setup runs locally.
 

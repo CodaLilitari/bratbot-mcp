@@ -10,7 +10,7 @@ This is an unofficial, experimental project for owners. The live paths use ECOVA
 - **End a session at any time.** `bratbot_disconnect` now works while another call is running. It can also clear an unconfirmed Stop once Home Assistant reports that the view has ended.
 - **Review a reply in context.** Start a conversation with [ten seconds of optional memory](REVIEW.md). Ask for the original sound and a few frames in one turn, or compare two images locally with OpenCV.
 - **Reuse browser consent.** [Remember the Home Assistant viewer](VIEWER-LOGIN.md) under your Windows account. The default is still temporary. The ECOVACS account login remains separate.
-- **Choose a voice.** Add the [Coda and Lily presets](VOICES.md), use Windows Zira, or adjust the gain for one line. A separate [speaker utility](WINDOWS.md#speaker-level) can check and change the robot’s persistent volume.
+- **Choose a voice.** Add the [Coda, Lily and Red presets](VOICES.md), use Windows Zira, or adjust the gain for one line. A separate [speaker utility](WINDOWS.md#speaker-level) can check and change the robot’s persistent volume.
 
 Read the [hardware notes](FIELD-NOTES.md) for what happened when the transcript was wrong and why the client now samples the view before recognition.
 
@@ -51,6 +51,7 @@ Options follow the mode in any order.
 | `--memory` | Both conversation modes | Keep ten seconds of recent frames for [review](REVIEW.md) |
 | `--saved-only` | `--read-only`, `--windows-view` and both conversation modes | Use remembered access only. Never open a browser or sign-in window. |
 | `--transcript-only` | Both conversation modes | Return replies as text. Offer no recording. |
+| `--voice=NAME` | `--windows-view` and both conversation modes | Default [voice](VOICES.md) for this host: `coda`, `lily`, `red` or `zira` |
 
 The last two modes can move real hardware. Keep them out of always-on configurations. Adding `--memory` to `--conversation-drive` makes observations available around the **same single attempt**. The other modes expose no motion tool. Previewing a movement or docking command does not send it.
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {setImmediate as tick} from 'node:timers/promises';
 import {homeVideo} from './native/ha-viewer.mjs';
 import {windowsCamera} from './native/desktop-live.mjs';
+import {localVoices} from './native/synthesize.mjs';
 
 const signal=()=>new AbortController().signal;
 const start='button.bratbot_start_live_view',stop='button.bratbot_stop_live_view';
@@ -120,9 +121,21 @@ test('voice level defaults are per profile and an explicit zero still wins',asyn
   },open:async()=>({owned:true,next:async()=>({}),speak:async()=>({...heard,state:'sent'}),close:async()=>true})});
   t.after(()=>cam.close());
   await cam.start(signal());
-  for(const voice of ['coda','lily','zira'])await cam.speak('hello',signal(),undefined,voice);
+  for(const voice of ['coda','lily','red','zira'])await cam.speak('hello',signal(),undefined,voice);
   await cam.speak('hello',signal(),0,'coda');
-  assert.deepEqual(rendered,[['coda',3],['lily',3],['zira',0],['coda',0]]);
+  assert.deepEqual(rendered,[['coda',3],['lily',3],['red',3],['zira',0],['coda',0]]);
+});
+test('a host can choose its usual voice, and a single line can still ask for another',async t=>{
+  const rendered=[];
+  const cam=windowsCamera({voice:'red',render:async(_text,_stop,gain,voice)=>{
+    rendered.push([voice,gain]);return Buffer.alloc(960);
+  },open:async()=>({owned:true,next:async()=>({}),speak:async()=>({...heard,state:'sent'}),close:async()=>true})});
+  t.after(()=>cam.close());
+  assert.equal(cam.defaultVoice,localVoices?'red':'zira');
+  await cam.start(signal());
+  assert.equal((await cam.speak('hello',signal())).voice,cam.defaultVoice);
+  assert.equal((await cam.speak('hello',signal(),undefined,'lily')).voice,'lily');
+  assert.deepEqual(rendered,[[cam.defaultVoice,localVoices?3:0],['lily',3]]);
 });
 function calls(t,memory=buffer()){
   const f={memory};
