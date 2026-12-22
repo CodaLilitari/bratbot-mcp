@@ -419,6 +419,7 @@ export async function homeVideo(signal,{linked=localService,login=authorize,acti
     return {
       owned:!!stamp,
       get closed(){return closed;},
+      get fresh(){return !closed&&performance.now()-received<950;},
       async speak(pcm,cancel,seconds,drive){
         if(closed||!stamp)return {state:'not_owned'};
         const stop=AbortSignal.any([cancel,controller.signal,AbortSignal.timeout(36000+(seconds||0)*1000)]);

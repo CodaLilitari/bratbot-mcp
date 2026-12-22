@@ -1,6 +1,20 @@
-# Handoff · 21 December 2026
+# Handoff · 22 December 2026
 
-This covers the `claude-host` branch, built on `ede193b`. It fixes three session problems and makes the server usable from Claude Desktop. No motion check, dispatch rule or timing changed. The one difference is that a disconnect can now release a tap early.
+The `claude-host` branch, built on `ede193b`, fixes three session problems and makes the server usable from Claude Desktop. It changes no motion check, dispatch rule or timing, except that a disconnect can release a tap early. It has worked with the robot once.
+
+The `claude-drive` branch adds driving on top of it. **Driving has not moved the real robot yet.** Merge `claude-host` on its own if you want only what has been used.
+
+## Driving, on `claude-drive`
+
+| Part | What it does |
+| --- | --- |
+| `drive-window.ps1` | The window with **Allow** and **STOP**. It sends a sign of life several times a second and never contacts the robot. Its buttons stay off for the first 1.2 seconds, so a stray click or key cannot answer. |
+| `drive-permission.mjs` | Ties each tap to that window. Counts moves, keeps the time, and ends on STOP, silence, a crash, a disconnect or an unanswered release. After a no or a STOP it waits 30 seconds before it asks again. |
+| `permittedTap` in `native/drive-call.mjs` | One tap through the existing controller. The window, the picture and the host’s own signal must all hold at dispatch. |
+| `stock.mjs`, `x1-portal.mjs` | One permit runs one tap. Only a permit allows 300 ms in all four directions, or a tap when a lifted robot with no map reports its pose as valid. The older modes keep their limits. |
+| `claude-config.mjs install --drive` | Adds the option to the Claude entry. A plain `install` removes it. |
+
+Checked offline: every way the permission can end, a STOP during a tap, one permit used twice, a stale picture, and the whole path over real stdio with a pretend Home Assistant, window and robot. In that run a STOP during a 300 ms tap sent the release after 91 ms and the backup at 600 ms. **Not checked:** the window on a real screen, and any movement.
 
 ## What changed
 
@@ -23,7 +37,7 @@ A listen reply still puts a requested WAV after the text and images. A transcrib
 ## What was checked
 
 - The first three problems were reproduced on `ede193b` through real stdio, using a loopback stand-in for Home Assistant. They no longer occur on this branch.
-- 146 Node tests on Linux. 136 pass and none fail. 10 are skipped because they need Windows or the optional installs.
+- 146 Node tests on Linux for `claude-host`, 158 with driving. None fail. 10 and 12 are skipped because they need Windows or the optional installs.
 - `setup.ps1` on Windows 11 with Node 24. 134 of 143 passed, none failed and 9 optional tests were skipped. That run was three tests older.
 - Breaking each new behavior in a copy made a test fail, 19 of 19.
 - A supervised turn still finishes its releases after the client disconnects. This used a stand-in for the turn.
@@ -42,7 +56,7 @@ A listen reply still puts a requested WAV after the text and images. A transcrib
 
 ## Open decisions
 
-- **Forward tap without a map.** The prototype accepted one more state for a forward tap during a call: lifted, no map, position not flagged invalid. The public preflight declines it. This branch leaves that check alone. Port it only as a deliberate choice, with the owner beside the robot.
+- **Lifted robot without a map.** `claude-drive` accepts it in all directions, but only under the window. The older modes still decline it. Decide whether that is right after the first real session.
 - **Voice extension on the running instance.** Both recorded sessions used estimated reply timing, which points to an older copy. It works. Rebuilding it with the [voice guide](native/VOICE.md) would give measured timing.
 - **Shorter replies.** A listen always runs for its full window. Ending early on silence needs a change in the extension.
 

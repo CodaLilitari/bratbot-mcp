@@ -218,25 +218,33 @@ export async function checkDriveStop() {
   return observeDriveStop(device,new Reader(device),checkActive());
 }
 
-// Only the separate operator-present mode calls this. A client reconnect
+// Only the separate operator-present modes call this. A client reconnect
 // with the same expiry must not duplicate a command after a lost response.
 let supervisedUsed=false;
+const usedPermits=new WeakSet();
+// One tap per process, or one per permit from the window on the PC.
+export function claimTap(permit){
+  if(permit?usedPermits.has(permit):supervisedUsed)return false;
+  if(permit)usedPermits.add(permit);
+  else supervisedUsed=true;
+  return true;
+}
 export async function supervisedTrial(expiresAt,direction,holdMs,voice=null) {
+  const permit=voice?.permit;
   if(voice){
-    if(!['left','right','forward','backward'].includes(direction)||holdMs!==150||
+    if(!['left','right','forward','backward'].includes(direction)||!permit&&holdMs!==150||
        !(voice.signal instanceof AbortSignal)||!voice.canDispatch())
-      throw new SafeFailure('No active drive call.');
+      throw new SafeFailure(permit?'No open window on the PC.':'No active drive call.');
   }else if(!['left','right'].includes(direction))throw new SafeFailure('Expected left or right.');
   if(holdMs!==undefined&&!tapDurations.includes(holdMs))throw new SafeFailure('Unknown tap duration.');
   const {supervisedTap}=await import('./x1-portal.mjs');
   const timeLeft=expiresAt-Date.now();
-  if(supervisedUsed||!Number.isSafeInteger(expiresAt)||timeLeft<5000||timeLeft>60000)
+  if(!Number.isSafeInteger(expiresAt)||timeLeft<5000||timeLeft>60000||!claimTap(permit))
     throw new SafeFailure('No current one-shot window.');
-  supervisedUsed=true;
   return controlWindow(expiresAt).run(async()=>{
     const tap=supervisedTap(expiresAt,voice);
     const device=await openOwnerDevice(undefined,undefined,undefined,true);
-    if(voice&&!voice.canDispatch())throw new SafeFailure('Call expired during connection.');
+    if(voice&&!voice.canDispatch())throw new SafeFailure(permit?'The window or the picture was lost while connecting.':'Call expired during connection.');
     return tap(device,new Reader(device),checkActive(),direction,holdMs);
   });
 }

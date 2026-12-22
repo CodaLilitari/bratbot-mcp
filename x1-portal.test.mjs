@@ -133,6 +133,48 @@ test('live call checks at dispatch and sends one bounded pulse with independent 
   }
 });
 
+test('a permit from the PC window allows a longer tap and a lifted robot, and its loss releases early',async t=>{
+  const axios=createRequire(runtime.resolve('ecovacs-deebot'))('axios').default;
+  const original=axios.defaults.adapter;
+  t.after(()=>{axios.defaults.adapter=original;});
+  const lifted={state:'break',mode:'lift',isHasMap:0};
+  for(const [name,direction,relocation,permit,holdMs] of [['long','forward',{state:'ok'},{},300],['lifted','backward',lifted,{},150],
+      ['stopped','forward',lifted,{},300],['call','forward',lifted,undefined,150],['mapped','left',{...lifted,isHasMap:1},{},150]]){
+    const d=fixture(),reader=new Reader(d),loss=new AbortController(),sent=[];
+    d.connect=()=>{
+      d.ecovacs.client=Object.assign(new EventEmitter(),{connected:true,options:{},end(){}});
+      queueMicrotask(()=>d.ecovacs.emit('ready'));
+    };
+    axios.defaults.adapter=async config=>{
+      const req=JSON.parse(config.data);
+      if(req.cmdName==='move'){
+        sent.push([req.payload.body.data.act,performance.now()]);
+        if(name==='stopped'&&sent.length===1)setTimeout(()=>loss.abort(),40);
+        if(sent.length===3)setImmediate(()=>d.ecovacs.client.emit('close'));
+        return {config,status:200,data:''};
+      }
+      const replies={getBattery:{value:87},getChargeState:{isCharging:0},getPos:{deebotPos:{x:0,y:0,a:0,invalid:0}},
+        getError:{code:0},getRelocationState:relocation,getCleanInfo_V2:{state:'idle'}};
+      return {config,status:200,data:{ret:'ok',resp:{
+        header:{fwVer:'2.3.9',hwVer:'0.1.1'},body:{code:0,data:replies[req.cmdName]}}}};
+    };
+    const signal=AbortSignal.timeout(4000);
+    const gate={signal:loss.signal,canDispatch:()=>!loss.signal.aborted,permit};
+    const {delivery}=await withSignal(signal,()=>supervisedTap(Date.now()+10000,gate)(d,reader,signal,direction,holdMs));
+    if(['call','mapped'].includes(name)){
+      assert.deepEqual([delivery.attempted,sent],[false,[]],name);
+      continue;
+    }
+    assert.deepEqual(sent.map(([act])=>act),[direction,'stop','stop'],name);
+    const release=sent[1][1]-sent[0][1],backup=sent[2][1]-sent[0][1];
+    assert.ok(name==='stopped'?release<150:release>=holdMs-15,name+' released after '+release);
+    assert.ok(backup>=585,name+' backup after '+backup);
+  }
+  const open={signal:new AbortController().signal,canDispatch:()=>true};
+  assert.throws(()=>supervisedTap(Date.now()+10000,open)(fixture(),null,undefined,'forward',300),/No active drive call/);
+  assert.throws(()=>supervisedTap(Date.now()+10000,{...open,permit:{}})(fixture(),null,undefined,'forward',600),/duration/);
+});
+
 test('a one-shot turn schedules the release independently, covers late delivery, and never retries a turn', {timeout:12000},async t=>{
   const axios=createRequire(runtime.resolve('ecovacs-deebot'))('axios').default;
   const original=axios.defaults.adapter;

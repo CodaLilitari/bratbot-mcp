@@ -1,4 +1,4 @@
-import {signIn,supervisedTrial,withSignal} from '../stock.mjs';
+import {publicError,SafeFailure,signIn,supervisedTrial,withSignal} from '../stock.mjs';
 
 // A quick screen before asking for browser approval. The live preflight always
 // reads the robot again and checks more conditions immediately before the tap.
@@ -21,6 +21,23 @@ export async function driveSetup(signal,open=signIn){
       results.GetChargeState!=='response'?null:charge==='charging'?true:charge==='idle'?false:null,
       results.GetCleanState==='response'&&clean!=null?clean==='idle':null);
   });
+}
+
+// What a host sees of one tap. Two answered releases are requests, not proof of a stop.
+export function tapReport(report,result){
+  const d=report?.delivery;
+  const attempted=d?.attempted===true||report?.feedback?.submissionAttempted===true;
+  const stops=d?.stops??[];
+  const dock=d?.before?.getChargeState?.isCharging;
+  const task=d?.before?.getCleanInfo_V2?.state;
+  const setup=checkSetup(d?.before?.getBattery?.battery,
+    [0,false,'0'].includes(dock)?false:[1,true,'1'].includes(dock)?true:null,task==null?null:task==='idle');
+  return {...result,attempted,state:attempted?'submitted':d?.attempted===false?'declined':'unconfirmed',
+    ...(d?.before?{batteryPercent:setup.batteryPercent,charging:setup.charging,blockers:setup.blockers}:{}),
+    stopAttempts:stops.length,stopResponses:stops.filter(s=>s.http===200).length,
+    manualModeReported:report?.feedback?.manualModeReported===true,
+    idleAfterManualMs:report?.feedback?.idleReportAfterManualMs??null,
+    ...(typeof d?.reason==='string'?{reason:d.reason}:{})};
 }
 
 // No guessing based on elapsed time or the duration of a phrase. This is
@@ -57,23 +74,35 @@ export function callDrive(direction,signal,trial=supervisedTrial,onDispatch){
     }).catch(error=>{
       // A disconnect can land while the releases drain. Keep what they reported.
       if(!finished)throw error;
-    }).then(()=>{
-      const d=report?.delivery;
-      const attempted=d?.attempted===true||report?.feedback?.submissionAttempted===true;
-      const stops=d?.stops??[];
-      const dock=d?.before?.getChargeState?.isCharging;
-      const task=d?.before?.getCleanInfo_V2?.state;
-      const setup=checkSetup(d?.before?.getBattery?.battery,
-        [0,false,'0'].includes(dock)?false:[1,true,'1'].includes(dock)?true:null,task==null?null:task==='idle');
-      result={...result,attempted,state:attempted?'submitted':d?.attempted===false?'declined':'unconfirmed',
-        ...(d?.before?{batteryPercent:setup.batteryPercent,charging:setup.charging,blockers:setup.blockers}:{}),
-        stopAttempts:stops.length,stopResponses:stops.filter(s=>s.http===200).length,
-        manualModeReported:report?.feedback?.manualModeReported===true,
-        idleAfterManualMs:report?.feedback?.idleReportAfterManualMs??null,
-        ...(typeof d?.reason==='string'?{reason:d.reason}:{})};
-    }).catch(()=>{result={...result,state:'unconfirmed',attempted:null};});
+    }).then(()=>{result=tapReport(report,result);})
+      .catch(()=>{result={...result,state:'unconfirmed',attempted:null};});
   }
   return {beat,stop,async finish(){stop();await task;return result;}};
+}
+
+// One tap under the window a person opened on the PC. The permit, the picture and
+// the host's own signal must all hold at the moment of dispatch. Losing any of them
+// during the tap releases the button early. The controller sends its releases anyway.
+export async function permittedTap(direction,holdMs,{permit,fresh,signal,trial=supervisedTrial,onDispatch}){
+  const result={direction,holdMs,state:'declined',attempted:false,physicalStopConfirmed:false};
+  const active=AbortSignal.any([signal,permit.signal]);
+  const canDispatch=()=>!active.aborted&&permit.live()&&fresh();
+  let report,finished=false,sent=false,outcome;
+  try{
+    if(!canDispatch())throw new SafeFailure('No fresh picture or no open window on the PC.');
+    await withSignal(signal,async()=>{
+      report=await trial(Date.now()+45000,direction,holdMs,
+        {signal:active,canDispatch,permit,onDispatch(){sent=true;onDispatch?.();}});
+      finished=true;
+    });
+    outcome=tapReport(report,result);
+  }catch(error){
+    // A host can leave while the releases drain. Keep what they reported.
+    outcome=finished?tapReport(report,result):
+      sent?{...result,state:'unconfirmed',attempted:null}:{...result,reason:publicError(error)};
+  }
+  permit.settle({attempted:outcome.attempted,confirmed:outcome.stopResponses>=2,last:direction});
+  return outcome;
 }
 
 // Only the explicit combined operation requests progress. A legacy single JSON

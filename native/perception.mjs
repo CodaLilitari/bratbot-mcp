@@ -1,4 +1,4 @@
-import {createShortMemory} from './short-memory.mjs';
+import {createShortMemory,sample} from './short-memory.mjs';
 import {compareFrames} from './motion.mjs';
 
 const unavailable=state=>({isError:true,structuredContent:{state},
@@ -60,7 +60,7 @@ export function createPerception({now=Date.now,compare=compareFrames,continuous=
 
   // The voice turn plus device reports can outlast our ten-second rolling
   // window. Hold a bounded selection from the pulse for that request only.
-  function evidence(){
+  function evidence({limit=12}={}){
     let timer,snapshot,pulseAt=null,cancelled=false;
     const session=epoch;
     function take(){
@@ -87,7 +87,7 @@ export function createPerception({now=Date.now,compare=compareFrames,continuous=
           try{change=await compare(first,last,{signal})}catch{}
         }
         if(cancelled||signal?.aborted||session!==epoch||!camera.isOwnedLive())return reply;
-        const viewed=reviewBlocks(shot,{pulseAt,change,physicalStopConfirmed:false});
+        const viewed=reviewBlocks({...shot,frames:sample(shot.frames,limit)},{pulseAt,change,physicalStopConfirmed:false});
         return {...reply,content:[...reply.content,...viewed.content],
           structuredContent:{...reply.structuredContent,observation:viewed.structuredContent}};
       }catch{return reply}

@@ -188,7 +188,7 @@ export function supervisedTap(until,voice=null) {
   let consumed=false;
   return (device,reader,signal,direction='left',holdMs=tapDurations[0])=>{
     if(voice){
-      if(!directions.includes(direction)||holdMs!==150||!(voice.signal instanceof AbortSignal)||!voice.canDispatch())
+      if(!directions.includes(direction)||!voice.permit&&holdMs!==150||!(voice.signal instanceof AbortSignal)||!voice.canDispatch())
         throw new SafeFailure('No active drive call.');
     }else if(!['left','right'].includes(direction))throw new SafeFailure('Expected left or right.');
     if(!tapDurations.includes(holdMs))throw new SafeFailure('Unknown tap duration.');
@@ -259,8 +259,10 @@ async function driveTrial(session,signal,mark,kind,window) {
     return {before,attempted:false,reason:'No fresh, idle, off-dock baseline with live reports connection'};
   const {getError:fault,getPos:position,getRelocationState:location}=before;
   const localized=[0,false].includes(position.invalid) && location.state==='ok';
-  const matchesSetup=localized || (position.invalid===1 &&
-    location.hasMap===false && location.state==='break' && location.method==='lift');
+  // Lifted with no map, the X1 can flag its pose either way. The flag matters for
+  // navigation. A person watching through the window on the PC may tap in both cases.
+  const lifted=location.hasMap===false && location.state==='break' && location.method==='lift';
+  const matchesSetup=localized || lifted && (position.invalid===1 || !!window?.voice?.permit);
   if(!fault.faultFree||!position.numericXY||!position.numericHeading||!matchesSetup||
      Object.values(before).some(read=>read.ms>1000))
     return {before,attempted:false,reason:'Fault, slow response or position inconsistent with this test'};
@@ -275,7 +277,7 @@ async function driveTrial(session,signal,mark,kind,window) {
         return {before,attempted:false,reason:'Call or video no longer fresh at dispatch'};
       // Losing voice or video releases the button. Keep the report listener alive
       // independently so we can still observe the return to idle.
-      const pulse=runPulse(session,AbortSignal.any([signal,voice.signal]),mark,direction,150);
+      const pulse=runPulse(session,AbortSignal.any([signal,voice.signal]),mark,direction,window.holdMs);
       // Observe only after runPulse has scheduled both releases. Diagnostics
       // never await inference on the steering or release path.
       try{voice.onDispatch?.();}catch{}

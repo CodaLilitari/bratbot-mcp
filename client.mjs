@@ -1,10 +1,11 @@
 import { fileURLToPath } from 'node:url';
 import { runtime } from './runtime.mjs';
 
-export async function launch(mode,expiresAt,{memory=false,savedOnly=false,transcriptOnly=false,voice}={}){
+export async function launch(mode,expiresAt,{memory=false,savedOnly=false,transcriptOnly=false,askToDrive=false,voice}={}){
   const conversation=mode==='--conversation'||mode==='--conversation-drive';
   if((memory||transcriptOnly)&&!conversation)throw new Error('Memory and transcripts require a conversation mode.');
   const options=[...(memory?['--memory']:[]),...(savedOnly?['--saved-only']:[]),...(transcriptOnly?['--transcript-only']:[]),
+    ...(askToDrive?['--ask-to-drive']:[]),
     ...(voice?['--voice='+voice]:[])];
   if(mode==='--supervised'&&!Number.isSafeInteger(expiresAt))throw new Error('Supply a single-use expiry.');
   const {Client}=runtime('@modelcontextprotocol/sdk/client/index.js');

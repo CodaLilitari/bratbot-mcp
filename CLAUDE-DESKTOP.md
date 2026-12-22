@@ -1,6 +1,6 @@
 # Use Bratbot from Claude
 
-Add this server to Claude Desktop on the PC that runs Home Assistant. Claude can then start the robot’s camera, look at a frame, say a line through the speaker and read a transcript of a short reply. The entry contains no tool that moves the robot.
+Add this server to Claude Desktop on the PC that runs Home Assistant. Claude can then start the robot’s camera, look at a frame, say a line through the speaker and read a transcript of a short reply. The entry cannot move the robot unless you [add driving](#let-claude-drive).
 
 This has worked once with the robot, asked from a phone chat linked to the PC. The [field notes](FIELD-NOTES.md#a-first-session-from-claude) say what was and was not checked.
 
@@ -41,7 +41,7 @@ The command changes only its own entries. It keeps the previous file next to the
 | `--transcript-only` | Replies come back as text. No tool offers a recording. |
 | `--voice=red` | Claude speaks in the [Red preset](VOICES.md) when the optional voices are installed, otherwise in Windows Zira. |
 
-The helper cannot write `--supervised` or `--conversation-drive`. Keep both out of the file. The Store app can also [redirect files that its tools create](https://github.com/TGoodhew/GPIB-MCP/issues/175), so the lock that allows one turn at a time may not be shared with another host.
+The helper cannot write `--supervised` or `--conversation-drive`. Keep both out of the file.
 
 ## A first conversation
 
@@ -49,6 +49,28 @@ The helper cannot write `--supervised` or `--conversation-drive`. Keep both out 
 2. Ask Claude to say a line and listen, for example with `{"cue":"Can you hear me?","seconds":6}`.
 3. For recent pictures, ask for one to three frames. Three arrived as pictures. A larger reply can arrive as a file.
 4. Ask Claude to disconnect. This works while another call is running. The view also closes after 90 seconds without a request.
+
+## Let Claude drive
+
+Driving is off until you add it. It has been tested offline with a pretend window and robot. It has **not** moved the real robot yet, so treat the first session as a test.
+
+1. Run `Read Bratbot.cmd` once and choose to remember the ECOVACS sign-in. Steering uses it. Some PCs also need the [report certificate](WINDOWS.md#physical-controls).
+2. Quit Claude, run `node .\claude-config.mjs install --drive` and open Claude again. A later `install` without `--drive` turns driving off.
+3. Lift the robot off its dock onto clear, level floor, away from stairs, people, pets and cables. Stay beside it with its AUTO button in reach.
+4. Ask Claude to start the camera, look, and then ask to drive. A window on the PC shows who is asking. Press **Allow** only if you are beside the robot.
+5. Press **STOP** whenever you want. Closing the window does the same, and so does any key while the window has focus.
+
+| Limit | Value |
+| --- | --- |
+| One permission | Ten minutes and 30 moves |
+| One move | One button press of 150 or 300 ms. The distance is not calibrated. |
+| Before each move | A picture under a second old, an open window, at least 25% battery, off the dock, idle and no fault |
+| After each move | A release at the requested time and a second one at 600 ms |
+| The permission ends | STOP, the time limit, a disconnect, a window that stops responding, or a release the cloud did not answer |
+
+No Bratbot tool can press **Allow**. Do not let an assistant that controls this PC’s screen press it either. Allow one host at a time. The Store app can [redirect files that its tools create](https://github.com/TGoodhew/GPIB-MCP/issues/175), so the lock against overlapping taps may not be shared with another host.
+
+A stop travels through the ECOVACS cloud and can arrive late. An answered release does not prove that the wheels stopped. Watch the robot, not the report.
 
 ## Permission and privacy
 
@@ -63,6 +85,7 @@ Remembered access lets the camera start with nobody at the PC. Any chat that can
 | `STOP_UNCONFIRMED` | End Live View in Home Assistant, then disconnect again. The server clears the warning only when Home Assistant reports that the view has ended. |
 | `recognition: unavailable` | Run `Setup-Speech.ps1`. |
 | One operation already in progress | Wait for the named call, or disconnect to end it. |
+| Driving is declined | Read the reason. `charging` means the robot is still on its dock. `bratbot_drive_setup` checks battery, dock and task without moving. |
 | No Bratbot tools | Run `node .\claude-config.mjs`. It should list Bratbot beside your other local tools. Then quit and reopen Claude. |
 
 Other hosts can use the same options. See the [example configuration](codex.example.toml).

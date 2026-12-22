@@ -45,7 +45,7 @@ function wave(pcm){
   try{return wav.toString('base64');}finally{wav.fill(0);}
 }
 
-function sample(images,count){
+export function sample(images,count){
   if(images.length<=count)return images;
   if(count===1)return [images.at(-1)];
   const first=images[0].atMs,span=images.at(-1).atMs-first;

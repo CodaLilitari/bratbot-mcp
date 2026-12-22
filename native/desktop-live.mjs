@@ -1,4 +1,4 @@
-import {signIn,withSignal} from '../stock.mjs';
+import {SafeFailure,signIn,withSignal} from '../stock.mjs';
 import {localService,homeVideo,notifyMemory,viewerIdle} from './ha-viewer.mjs';
 import {synthesize,localVoices} from './synthesize.mjs';
 
@@ -136,7 +136,7 @@ export async function managedLive(signal,{settings=savedSettings,linked=localSer
 // Explicit start is separate from reading. No movement, desktop captures or
 // emulator. The caller never supplies a PIN, account, URL or camera ID.
 export function windowsCamera({linked=localService,open=homeVideo,idleMs=15000,render=synthesize,memory,
-    savedOnly=false,recheck=open===homeVideo?viewerIdle:null,voice:preferred='coda'}={}){
+    savedOnly=false,recheck=open===homeVideo?viewerIdle:null,voice:preferred='coda',keepOpen=()=>false}={}){
   const usual=localVoices?preferred:'zira';
   let current,opening,timer,ending,activeRequest,warning=false,ready=false;
   const source='windows-ha-mjpeg';
@@ -174,9 +174,21 @@ export function windowsCamera({linked=localService,open=homeVideo,idleMs=15000,r
     forget();
     return ending;
   }
+  // Someone at the PC is watching while driving is allowed, so do not close on a slow host.
   function armIdle(){
-    timer=setTimeout(close,idleMs);
+    timer=setTimeout(()=>{if(keepOpen())armIdle();else close();},idleMs);
     timer.unref();
+  }
+  // Run one tap beside this view. Closing the view cancels the tap and waits for its releases.
+  async function attend(work,signal){
+    clearTimeout(timer);
+    opening=new AbortController();
+    const view=current;
+    try{return await work(AbortSignal.any([signal,opening.signal]),()=>isOwnedLive()&&current===view&&view.fresh===true);}
+    finally{
+      opening=null;
+      if(!ending&&current)armIdle();
+    }
   }
   async function request(signal,activate,onProgress){
     if(opening||ending)return info('BUSY',reasons.BUSY);
@@ -271,6 +283,8 @@ export function windowsCamera({linked=localService,open=homeVideo,idleMs=15000,r
     close,isOwnedLive,defaultVoice:usual,
     speak:(text,signal,gainDb,voice)=>opening||ending?Promise.resolve(speechResult({state:'busy'})):track(speak(text,signal,undefined,undefined,gainDb,voice)),
     listen:(cue,seconds,signal,drive,gainDb,voice)=>opening||ending?Promise.resolve(speechResult({state:'busy'})):track(speak(cue,signal,seconds,drive,gainDb,voice)),
+    attend:(work,signal)=>opening||ending||!isOwnedLive()?Promise.reject(new SafeFailure(opening||ending?reasons.BUSY:
+      'Start your own Live View first.')):track(attend(work,signal)),
     start:(signal,progress)=>begin(signal,true,progress),
     frame:signal=>begin(signal,false),
     async status(signal){

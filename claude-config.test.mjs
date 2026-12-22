@@ -19,16 +19,23 @@ test('install and remove touch only Bratbot entries and keep the previous file',
   const other={command:'node',args:['other.mjs'],env:{KEY:'PRIVATE'}};
   const original='\uFEFF'+JSON.stringify({mcpServers:{other},preferences:{theme:'dark'}});
   await writeFile(path,original);
-  assert.deepEqual(await listed(path),{bratbot:[],others:['other']});
+  assert.deepEqual(await listed(path),{bratbot:[],others:['other'],drive:false});
   const first=await configure(path,'install',{node:'node.exe'});
   assert.equal(first.changed,true);
   assert.equal(await readFile(first.backup,'utf8'),original);
   const saved=JSON.parse(await readFile(path,'utf8'));
   assert.deepEqual(saved,{mcpServers:{other,...entries(false,'node.exe')},preferences:{theme:'dark'}});
-  assert.deepEqual(await listed(path),{bratbot:['bratbot'],others:['other']});
+  assert.deepEqual(await listed(path),{bratbot:['bratbot'],others:['other'],drive:false});
   assert.equal((await configure(path,'install',{node:'node.exe'})).changed,false);
   await configure(path,'install',{node:'node.exe',status:true});
   assert.deepEqual((await listed(path)).bratbot,['bratbot','bratbot-status']);
+  // Driving is a separate choice. Only the talking entry can ask, and a plain install turns it off again.
+  await configure(path,'install',{node:'node.exe',status:true,drive:true});
+  assert.equal((await listed(path)).drive,true);
+  const {bratbot,'bratbot-status':reader}=JSON.parse(await readFile(path,'utf8')).mcpServers;
+  assert.deepEqual([bratbot.args.filter(arg=>/drive|supervised/.test(arg)),reader.args.some(arg=>/drive/.test(arg))],[['--ask-to-drive'],false]);
+  await configure(path,'install',{node:'node.exe'});
+  assert.equal((await listed(path)).drive,false);
   await configure(path,'remove');
   assert.deepEqual(JSON.parse(await readFile(path,'utf8')),{mcpServers:{other},preferences:{theme:'dark'}});
   assert.deepEqual((await readdir(dirname(path))).sort(),[name,name+'.previous']);
@@ -76,7 +83,7 @@ test('an empty or missing file is a fresh start',async t=>{
   assert.equal((await configure(empty,'install')).changed,true);
   const created=await configure(join(root,'new.json'),'install');
   assert.deepEqual([created.changed,created.backup],[true,null]);
-  assert.deepEqual(await listed(join(root,'new.json')),{bratbot:['bratbot'],others:[]});
+  assert.deepEqual(await listed(join(root,'new.json')),{bratbot:['bratbot'],others:[],drive:false});
   assert.ok((await readiness(true,{LOCALAPPDATA:root,USERPROFILE:root},async()=>false)).every(([,ok])=>ok===false));
 });
 
