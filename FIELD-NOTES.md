@@ -31,7 +31,9 @@ On 22 December `claude-drive` moved the stock X1 OMNI for the first time. A pers
 
 All 12 presses got two answered releases and ended with an idle report. We saw it start home only that once. The second try began off the contacts. A full second moved it 67 to 100. We have no figures for open floor.
 
-Two things changed because of this. A call that ends a trip home no longer moves the robot. It returns new pictures instead. `bratbot_send_home` was added and has only met a pretend robot so far.
+Two things changed because of this. A call that ends a trip home no longer moves the robot. It returns new pictures instead. `bratbot_send_home` was added.
+
+About ten minutes later the robot was still where the drive had left it, idle at 98%. A person pressed **Allow** again and one request sent it home. It docked itself in 53 seconds, and a separate reading showed it charging. The camera was off. Nobody pressed **STOP** in either session, so how late that lands is still unknown.
 
 ## Hearing names
 

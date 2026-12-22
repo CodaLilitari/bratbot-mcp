@@ -2,7 +2,7 @@
 
 The `claude-host` branch, built on `ede193b`, fixes three session problems and makes the server usable from Claude Desktop. It changes no motion check, dispatch rule or timing, except that a disconnect can release a tap early. It has worked with the robot once.
 
-The `claude-drive` branch adds driving on top of it. It has [driven the real robot off its dock once](FIELD-NOTES.md#a-first-drive-from-claude). Sending it home has only met a pretend robot.
+The `claude-drive` branch adds driving on top of it. It has [driven the real robot off its dock and sent it home once](FIELD-NOTES.md#a-first-drive-from-claude).
 
 ## Driving, on `claude-drive`
 
@@ -24,7 +24,7 @@ The window script also ran in PowerShell 7 with stand-in form parts and the real
 
 On a Windows 11 PC the driving tests pass and the real window opened in front with nothing connected. Its text and both buttons fit on a scaled 4K screen, the buttons came on after a moment, and it closed with its parent. A second pretend robot started in its station, turned back by itself once, and was driven out, turned and stopped.
 
-**Not checked with the robot:** **STOP** in the window, how far a press moves it on open floor, and the trip home.
+**Not checked with the robot:** **STOP** in the window, and how far a press moves it on open floor.
 
 ## What changed
 
@@ -59,7 +59,7 @@ A listen reply still puts a requested WAV after the text and images. A transcrib
 
 ## Next session on the PC
 
-1. Send the robot home from open floor with a person beside it. Then do it again and press **STOP** on the way. Write down how late it lands.
+1. Press **STOP** during a longer press and during a trip home. Write down how late it lands each time.
 2. Listen for one reply that uses a name, and see whether the transcript gets it.
 3. Interrupt one start with a disconnect, then confirm in Home Assistant that the view has ended.
 4. Restart Home Assistant once and check that the saved viewer access still opens the view.

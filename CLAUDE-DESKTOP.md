@@ -52,7 +52,7 @@ The helper cannot write `--supervised` or `--conversation-drive`. Keep both out 
 
 ## Let Claude drive
 
-Driving is off until you add it. It has driven a stock X1 OMNI off its dock [once](FIELD-NOTES.md#a-first-drive-from-claude). The trip home has only been tested with a pretend robot.
+Driving is off until you add it. It has driven a stock X1 OMNI off its dock and sent it home [once](FIELD-NOTES.md#a-first-drive-from-claude). **STOP** has only been tested with a pretend robot.
 
 1. Run `Read Bratbot.cmd` once and choose to remember the ECOVACS sign-in. Steering uses it. Some PCs also need the [report certificate](WINDOWS.md#physical-controls).
 2. Quit Claude, run `node .\claude-config.mjs install --drive` and open Claude again. A later `install` without `--drive` turns driving off.
