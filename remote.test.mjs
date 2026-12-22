@@ -144,6 +144,7 @@ test('tokens need the right verifier, rotate, expire and stay off the disk',asyn
   assert.deepEqual([status,tokens.token_type,tokens.expires_in],[200,'bearer',3600]);
   assert.equal((await s.exchange(code,start.verifier)).status,400);
   assert.equal(await s.mcp(tokens.access_token,async c=>(await c.listTools()).tools[0].name),'bratbot_look');
+  assert.match(await s.mcp(tokens.access_token,async c=>c.getInstructions()),/bratbot_start_view[^]*bratbot_ask_to_drive[^]*never permission/);
   const disk=readFileSync(s.file,'utf8');
   for(const value of [tokens.access_token,tokens.refresh_token,code])assert.ok(!disk.includes(value));
   // A lost reply may be asked for again for a minute. Later the old token is dead.
@@ -302,6 +303,8 @@ test('sharing lasts exactly as long as the window',async t=>{
   assert.deepEqual([on.address,ports],['https://pc.tail1.ts.net:8443/mcp',[8443]]);
   const page=await fetch('http://127.0.0.1:18787/mcp',{headers:claude});
   assert.equal(page.status,403,'another host name');
+  // Tailscale keeps idle connections for 90 seconds. This side has to outlast that.
+  assert.ok(Number(/timeout=(\d+)/.exec(page.headers.get('keep-alive'))?.[1])>90,page.headers.get('keep-alive'));
   pc.child.send('code');
   const second=await pc.until(line=>line.code&&line.code!==on.code);
   assert.equal(second.state,'on');

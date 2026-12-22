@@ -33,6 +33,7 @@ Leave the camera, speaker and microphone tools on ask first if other people use 
 
 - Claude accepts [about 150,000 characters](https://claude.com/docs/connectors/building) per answer. Pictures in a longer answer are made smaller with the optional [OpenCV setup](REVIEW.md#compare-images). Without it, some are left out. The stated width and height are those of the original.
 - Losing the connection cancels the call. In a test with a pretend robot, a one-second press was released 223 ms after it began.
+- The model gets short instructions with its tools: start the camera first, one call at a time, ask before driving.
 - One Bratbot process answers every chat. Claude Desktop starts its own, so let only one of them drive.
 
 ## If something goes wrong
