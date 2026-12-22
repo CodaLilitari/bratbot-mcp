@@ -18,7 +18,7 @@ This was a single session. We did not interrupt a call, recover from an unconfir
 
 ## A first drive from Claude
 
-On 22 December `claude-drive` moved the stock X1 OMNI for the first time. A person stood beside it and pressed **Allow** on the PC. The robot started on its charging contacts, facing out. The change is what the robot reported in its own units, which look like millimetres and degrees. Nobody measured it.
+On 22 December a host moved the stock X1 OMNI for the first time. A person stood beside it and pressed **Allow** on the PC. The robot started on its charging contacts, facing out. The change is what the robot reported in its own units, which look like millimetres and degrees. Nobody measured it.
 
 | Press | Held | Reported change | What happened |
 | --- | ---: | --- | --- |

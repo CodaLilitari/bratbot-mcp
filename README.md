@@ -4,16 +4,18 @@ A Windows control panel and [Model Context Protocol](https://modelcontextprotoco
 
 This is an unofficial, experimental project for owners. The live paths use ECOVACS cloud services. The Windows client runs without an Android emulator. Video and voice require a separately configured Home Assistant instance.
 
-## New on main · 21 December 2026
+## New on main · 22 December 2026
 
-- **Use it from Claude.** [Add the server to Claude Desktop](CLAUDE-DESKTOP.md) with one command. It never waits on a browser page and returns replies as text. It cannot move the robot unless you [add driving](CLAUDE-DESKTOP.md#let-claude-drive), and then a person allows each session in a window on the PC.
-- **Use it from a chat on the web or a phone.** [Share it through Tailscale](CLAUDE-WEB.md) while a window on the PC is open. It has [worked once](FIELD-NOTES.md#a-first-visit-from-the-web) with the robot.
+- **Let an assistant drive, with your yes each time.** Any host can [ask to drive](CLAUDE-DESKTOP.md#let-claude-drive). A window on the PC has **Allow** and **STOP**. The robot can leave its dock, make short moves and be sent home.
+- **Use it from Claude.** [Add the server to Claude Desktop](CLAUDE-DESKTOP.md) with one command. It never waits on a browser page and returns replies as text.
+- **Use it from a chat on claude.ai or a phone.** [Share it through Tailscale](CLAUDE-WEB.md) while a window on the PC is open. It has [worked once](FIELD-NOTES.md#a-first-visit-from-the-web) with the robot.
+- **Use it from Codex.** The [example configuration](codex.example.toml) has an entry that can hold a conversation and ask to drive.
 - **End a session at any time.** `bratbot_disconnect` now works while another call is running. It can also clear an unconfirmed Stop once Home Assistant reports that the view has ended.
 - **Review a reply in context.** Start a conversation with [ten seconds of optional memory](REVIEW.md). Ask for the original sound and a few frames in one turn, or compare two images locally with OpenCV.
 - **Reuse browser consent.** [Remember the Home Assistant viewer](VIEWER-LOGIN.md) under your Windows account. The default is still temporary. The ECOVACS account login remains separate.
-- **Choose a voice.** Add the [Coda, Lily and Red presets](VOICES.md), use Windows Zira, or adjust the gain for one line. A separate [speaker utility](WINDOWS.md#speaker-level) can check and change the robot’s persistent volume.
+- **Choose a voice.** Add the [Coda, Lily and Red presets](VOICES.md), use Windows Zira, or adjust the gain for one line. Hearts and other symbols are no longer read out by name. A separate [speaker utility](WINDOWS.md#speaker-level) can check and change the robot’s persistent volume.
 
-Read the [hardware notes](FIELD-NOTES.md) for what happened when the transcript was wrong and why the client now samples the view before recognition.
+Read the [hardware notes](FIELD-NOTES.md) for the first drives, what went wrong in each, and what happened when a transcript was wrong. The [handoff](HANDOFF.md) starts with what we learned about the robot.
 
 ## Start with the demo
 
@@ -52,7 +54,7 @@ Options follow the mode in any order.
 | `--memory` | Both conversation modes | Keep ten seconds of recent frames for [review](REVIEW.md) |
 | `--saved-only` | `--read-only`, `--windows-view` and both conversation modes | Use remembered access only. Never open a browser or sign-in window. |
 | `--transcript-only` | Both conversation modes | Return replies as text. Offer no recording. |
-| `--ask-to-drive` | `--conversation --memory` | Let a host [ask to drive](CLAUDE-DESKTOP.md#let-claude-drive). A person allows each session in a window on the PC. [Used once](FIELD-NOTES.md#a-first-drive-from-claude) with the robot. |
+| `--ask-to-drive` | `--conversation --memory` | Let a host [ask to drive](CLAUDE-DESKTOP.md#let-claude-drive). A person allows each session in a window on the PC. [Used](FIELD-NOTES.md#a-first-drive-from-claude) with the robot on one night. |
 | `--voice=NAME` | `--windows-view` and both conversation modes | Default [voice](VOICES.md) for this host: `coda`, `lily`, `red` or `zira` |
 
 The last two modes can move real hardware. Keep them out of always-on configurations. `--ask-to-drive` can stay in one, because nothing moves until someone presses **Allow**. Adding `--memory` to `--conversation-drive` makes observations available around the **same single attempt**. The other modes expose no motion tool. Previewing a movement or docking command does not send it.
@@ -74,6 +76,7 @@ Use the camera and microphone only with permission from everyone affected. Frame
 | Public Windows code | Offline MCP tests, generated camera feed, synthetic motion and tracking, viewer grant tests, local speech synthesis and English recognition on synthetic audio |
 | Public Home Assistant extension | Offline component generation, owner checks, call order, cancellation, bounded microphone replies and local Opus loopback |
 | Public build in Claude Desktop | One [session with the robot](FIELD-NOTES.md#a-first-session-from-claude). Live view on saved access, a line the owner heard and answered, a six-second reply transcribed, recent frames and a clean disconnect. |
+| Permitted driving | On [one night](FIELD-NOTES.md#a-first-drive-from-claude), off the dock, 13 short moves and one trip home. **STOP** has been tested offline only. |
 | Public build from claude.ai | One [visit through Tailscale](FIELD-NOTES.md#a-first-visit-from-the-web). Camera, speech, a transcribed reply and one move toward a person. |
 | Disconnect during a call and stop recovery | Offline tests and a loopback stand-in for Home Assistant |
 | Supervised control | The prototype exercised short steering requests during a call. The public code tests all four directions with simulated responses. Physical displacement and braking time remain uncalibrated. |

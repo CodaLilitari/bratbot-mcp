@@ -4,6 +4,8 @@ import {launch} from './client.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
+import {readFileSync} from 'node:fs';
+import {runtime} from './runtime.mjs';
 
 for (const mode of ['--offline','--fixture','--read-only','--windows-view']){
   test('MCP end-to-end '+mode, {timeout:15000},async t=>{
@@ -164,4 +166,21 @@ test('observation client prints changes without home coordinates',async()=>{
   assert.ok(events.slice(1,-1).every(e=>e.samePose&&!e.coordinatesChanged&&!e.headingChanged));
   assert.equal(events.at(-1).outcome,'complete');
   assert.doesNotMatch(stdout,/"(?:x|y|angle|pose|charger|account|token|uid)"\s*:/);
+});
+
+test('every Codex example starts with exactly the options it lists',async()=>{
+  const {Client}=runtime('@modelcontextprotocol/sdk/client/index.js');
+  const {StdioClientTransport}=runtime('@modelcontextprotocol/sdk/client/stdio.js');
+  const text=readFileSync(new URL('./codex.example.toml',import.meta.url),'utf8');
+  const entries=[...text.matchAll(/^\[mcp_servers\.(\w+)\]\n(?:\w.*\n)*?args = \[(.*)\]\n(?:\w.*\n)*?enabled = (\w+)$/gm)];
+  assert.deepEqual(entries.map(([,name,,enabled])=>[name,enabled]),[['bratbot_demo','false'],['bratbot_status','false'],['bratbot','false']]);
+  const expected={bratbot_demo:'bratbot_rehearse_turn',bratbot_status:'bratbot_connect',bratbot:'bratbot_ask_to_drive'};
+  for(const [,name,args] of entries){
+    const [,...options]=[...args.matchAll(/'([^']*)'/g)].map(([,option])=>option);
+    const client=new Client({name:'test',version:'1'});
+    await client.connect(new StdioClientTransport({command:process.execPath,args:[fileURLToPath(new URL('./server.mjs',import.meta.url)),...options],
+      env:{LOCALAPPDATA:process.env.LOCALAPPDATA,SystemRoot:process.env.SystemRoot??''},stderr:'ignore'}));
+    try{assert.ok((await client.listTools()).tools.some(tool=>tool.name===expected[name]),name);}
+    finally{await client.close();}
+  }
 });

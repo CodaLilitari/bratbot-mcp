@@ -1,10 +1,26 @@
 # Handoff · 22 December 2026
 
-The `claude-host` branch, built on `ede193b`, fixes three session problems and makes the server usable from Claude Desktop. It changes no motion check, dispatch rule or timing, except that a disconnect can release a tap early. It has worked with the robot once.
+All of this is on `main`. It was built on `ede193b` in two branches, `claude-host` and `claude-drive`. Neither is needed any more.
 
-The `claude-drive` branch adds driving on top of it. It has [driven the real robot off its dock and sent it home once](FIELD-NOTES.md#a-first-drive-from-claude).
+## What we learned
 
-## Driving, on `claude-drive`
+| Finding | What to do with it |
+| --- | --- |
+| The robot accepts `forward` while it is docked. The ECOVACS app sends it without a charging check. | A drive can start on the dock. |
+| Once off its charging contacts, it can go home by itself within about 20 seconds. We have [seen that twice](FIELD-NOTES.md#a-first-visit-from-the-web). | Move again soon. The next permitted call cancels a trip it finds under way. |
+| One stock `charge` request brings it home. It took 53 seconds from just outside the station. | `bratbot_send_home` |
+| Near its station, a one-second forward press moved it 67 to 100 in its own units, which look like millimetres. | Do not plan with it. Nobody has measured open floor. |
+| The voices read symbols out by name, and a busy PC can need more than 12 seconds to prepare a long line. | Both are handled in `native/synthesize.mjs`. |
+| Tailscale reuses a connection to a local server for 90 seconds. Node closes an idle one after about five, and the next call can be lost. | This can happen to any Node server behind `tailscale serve` or `funnel`. Keep `keepAliveTimeout` above 90 seconds. |
+| Ordinary chats in Claude’s Windows app [may not see local MCP servers](https://github.com/anthropics/claude-code/issues/116047). | Use a chat linked to the PC, or [the web connector](CLAUDE-WEB.md). |
+
+## Other hosts
+
+- **Codex:** [the example](codex.example.toml) has a `bratbot` entry that can ask to drive. It starts with these options in a test, but nobody has used it from Codex.
+- **ChatGPT:** the web connector admits Claude only. Another service would need its own return address in `remote-pairing.mjs` and its own server addresses in `remote.mjs`.
+- One host at a time should drive. Each starts its own server, with its own window.
+
+## Driving
 
 | Part | What it does |
 | --- | --- |
@@ -26,7 +42,7 @@ On a Windows 11 PC the driving tests pass and the real window opened in front wi
 
 **Not checked with the robot:** **STOP** in the window, and how far a press moves it on open floor.
 
-## Claude on the web, on `claude-drive`
+## Claude on the web
 
 [The guide](CLAUDE-WEB.md) covers setup and who can get in. A chat on claude.ai has [used it once](FIELD-NOTES.md#a-first-visit-from-the-web) with the robot. The fixes that followed that visit are tested offline only.
 
@@ -61,16 +77,16 @@ A listen reply still puts a requested WAV after the text and images. A transcrib
 
 ## What was checked
 
-- The first three problems were reproduced on `ede193b` through real stdio, using a loopback stand-in for Home Assistant. They no longer occur on this branch.
-- 146 Node tests on Linux for `claude-host`, 189 on `claude-drive`. None fail. 10 and 13 are skipped because they need Windows or the optional installs.
-- `setup.ps1` on Windows 11 with Node 24. 134 of 143 passed, none failed and 9 optional tests were skipped. That run was three tests older.
+- The first three problems were reproduced on `ede193b` through real stdio, using a loopback stand-in for Home Assistant. They no longer occur.
+- 190 Node tests on Linux. None fail. 13 are skipped because they need Windows or the optional installs.
+- On Windows 11 with Node 24, `setup.ps1` ran 143 tests before driving was added. 134 passed, 9 optional ones were skipped and none failed. The driving and web connector tests passed there later, before the last fixes. The full set has not run on Windows since.
 - Breaking each new behavior in a copy made a test fail, 19 of 19.
 - A supervised turn still finishes its releases after the client disconnects. This used a stand-in for the turn.
 - The Python voice tests pass, including the generator against Live View 0.8.4. The voice extension itself is unchanged.
 - The Red preset ran through `voice.py` on Linux with the pinned model. A local recognizer got all eight test lines right. It is as loud as Coda at the same gain.
 - On that Windows PC, viewer access was approved once, saved and read back. `claude-config.mjs` then added the entry beside three local tools that Claude already shows. An earlier version of the command wrote to a folder that this Claude version no longer reads.
 - One [live session](FIELD-NOTES.md#a-first-session-from-claude) with the robot from Claude Desktop: start, look, a cue with a six-second reply, three recent frames, disconnect. Everything returned as intended.
-- **Not checked with the robot:** disconnecting during a call, clearing an unconfirmed Stop, telemetry from Claude, and motion.
+- **Not checked with the robot:** **STOP** in the driving window, disconnecting during a call, clearing an unconfirmed Stop, and the separate status entry.
 
 ## Next session on the PC
 

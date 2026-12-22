@@ -1,5 +1,5 @@
 # Start with one entry. Replace C:\src\bratbot-mcp with your actual checkout.
-# The example disables both servers until you explicitly enable one.
+# The example disables every server until you explicitly enable one.
 [mcp_servers.bratbot_demo]
 command = 'C:\Program Files\nodejs\node.exe'
 args = ['C:\src\bratbot-mcp\server.mjs', '--fixture']
@@ -12,6 +12,15 @@ args = ['C:\src\bratbot-mcp\server.mjs', '--read-only']
 tool_timeout_sec = 1320
 enabled = false
 
+# Camera, speaker and short replies, and it can ask to drive. Nothing moves until a person
+# presses Allow in a window on the PC. Needs remembered viewer access and, for driving,
+# the remembered ECOVACS sign-in. Voices are coda, lily, red and zira.
+[mcp_servers.bratbot]
+command = 'C:\Program Files\nodejs\node.exe'
+args = ['C:\src\bratbot-mcp\server.mjs', '--conversation', '--memory', '--saved-only', '--ask-to-drive', '--voice=coda']
+tool_timeout_sec = 240
+enabled = false
+
 # For an interactive session, replace the mode of a single entry.
 # --windows-view can activate the camera and speaker through Home Assistant.
 # --conversation additionally allows short robot microphone captures.
@@ -20,4 +29,4 @@ enabled = false
 # These two modes need at least a 515 second tool timeout for browser consent.
 # Add '--saved-only' when nobody is at the PC. It never opens a browser page.
 # Add '--transcript-only' when the model cannot take sound.
-# Keep credentials, audio, PINs, session data and motion modes out of this file.
+# Keep credentials, audio, PINs, session data, --supervised and --conversation-drive out of this file.
