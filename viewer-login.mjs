@@ -6,10 +6,11 @@ if(extra.length||option!==undefined&&!print||!['remember','check','forget'].incl
   process.exitCode=2;
 }else{
   if(action==='remember')console.log('Remember Bratbot viewer access for this Windows account. Complete the local Home Assistant browser prompt if shown.');
-  // The address works once, for six minutes, and only on this PC.
+  // The address works once and only on this PC. It waits an hour for someone to come to it.
+  const minutes=action!=='remember'?1/3:print?60:6;
   const provider=print?grantsUsing(url=>console.log('Open on this PC: '+url)):undefined;
   try{
-    const result=await viewerLogin(action,AbortSignal.timeout(action==='remember'?360000:20000),provider);
+    const result=await viewerLogin(action,AbortSignal.timeout(minutes*60000),provider);
     console.log(JSON.stringify(result));
     if(result==='removed_locally'){
       console.error('Removed on this PC. Server revocation unconfirmed. Review Home Assistant profile sessions.');
