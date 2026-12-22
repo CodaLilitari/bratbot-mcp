@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
-import {configure,entries,findConfig,installed,readiness} from './claude-config.mjs';
+import {configure,entries,findConfig,listed,readiness} from './claude-config.mjs';
 import {runtime} from './runtime.mjs';
 import {localVoices} from './native/synthesize.mjs';
 
@@ -19,16 +19,16 @@ test('install and remove touch only Bratbot entries and keep the previous file',
   const other={command:'node',args:['other.mjs'],env:{KEY:'PRIVATE'}};
   const original='\uFEFF'+JSON.stringify({mcpServers:{other},preferences:{theme:'dark'}});
   await writeFile(path,original);
-  assert.deepEqual(await installed(path),[]);
+  assert.deepEqual(await listed(path),{bratbot:[],others:['other']});
   const first=await configure(path,'install',{node:'node.exe'});
   assert.equal(first.changed,true);
   assert.equal(await readFile(first.backup,'utf8'),original);
   const saved=JSON.parse(await readFile(path,'utf8'));
   assert.deepEqual(saved,{mcpServers:{other,...entries(false,'node.exe')},preferences:{theme:'dark'}});
-  assert.deepEqual(await installed(path),['bratbot']);
+  assert.deepEqual(await listed(path),{bratbot:['bratbot'],others:['other']});
   assert.equal((await configure(path,'install',{node:'node.exe'})).changed,false);
   await configure(path,'install',{node:'node.exe',status:true});
-  assert.deepEqual(await installed(path),['bratbot','bratbot-status']);
+  assert.deepEqual((await listed(path)).bratbot,['bratbot','bratbot-status']);
   await configure(path,'remove');
   assert.deepEqual(JSON.parse(await readFile(path,'utf8')),{mcpServers:{other},preferences:{theme:'dark'}});
   assert.deepEqual((await readdir(dirname(path))).sort(),[name,name+'.previous']);
@@ -45,11 +45,12 @@ test('a file that cannot be understood is left exactly as it was',async t=>{
   assert.deepEqual(await readdir(dirname(path)),[name]);
 });
 
-test('the packaged app copy wins, and an empty or missing file is a fresh start',async t=>{
+test('the file Claude Desktop reads is found in every known place',async t=>{
   const root=await folder(t);
   const env={APPDATA:join(root,'Roaming'),LOCALAPPDATA:join(root,'Local')};
   const classic=join(env.APPDATA,'Claude');
   const packaged=join(env.LOCALAPPDATA,'Packages','Claude_pzs8sxrjxfjjc','LocalCache','Roaming','Claude');
+  const current=join(env.LOCALAPPDATA,'Claude-Data','claude_pzs8sxrjxfjjc');
   assert.equal(await findConfig(env),null);
   assert.equal(await findConfig({}),null);
   await mkdir(classic,{recursive:true});
@@ -59,11 +60,24 @@ test('the packaged app copy wins, and an empty or missing file is a fresh start'
   assert.equal(await findConfig(env),join(classic,name));
   await writeFile(join(packaged,name),'{}');
   assert.equal(await findConfig(env),join(packaged,name));
-  assert.equal((await configure(join(classic,name),'install')).changed,true);
+  // Data left behind by another build does not count, and the current folder wins while it is empty.
+  await mkdir(join(env.LOCALAPPDATA,'Claude-Data','claude_other'),{recursive:true});
+  await mkdir(join(env.LOCALAPPDATA,'Packages','ClaudeTools_abc'),{recursive:true});
+  assert.equal(await findConfig(env),join(packaged,name));
+  await mkdir(current);
+  assert.equal(await findConfig(env),join(current,name));
+  assert.equal(await findConfig({LOCALAPPDATA:env.LOCALAPPDATA}),join(current,name));
+});
+
+test('an empty or missing file is a fresh start',async t=>{
+  const root=await folder(t);
+  const empty=join(root,name);
+  await writeFile(empty,'');
+  assert.equal((await configure(empty,'install')).changed,true);
   const created=await configure(join(root,'new.json'),'install');
   assert.deepEqual([created.changed,created.backup],[true,null]);
-  assert.deepEqual(await installed(join(root,'new.json')),['bratbot']);
-  assert.ok((await readiness(true,env,async()=>false)).every(([,ok])=>ok===false));
+  assert.deepEqual(await listed(join(root,'new.json')),{bratbot:['bratbot'],others:[]});
+  assert.ok((await readiness(true,{LOCALAPPDATA:root,USERPROFILE:root},async()=>false)).every(([,ok])=>ok===false));
 });
 
 // Start exactly what the file tells Claude Desktop to start, from another folder

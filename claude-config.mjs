@@ -1,6 +1,6 @@
 // Add Bratbot to Claude Desktop on this PC. Changes only its own entries, keeps a
 // copy of the previous file and never writes a mode that can move the robot.
-import {readFile,realpath,rename,rm,stat,writeFile} from 'node:fs/promises';
+import {readdir,readFile,realpath,rename,rm,stat,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {localService} from './native/ha-viewer.mjs';
@@ -17,14 +17,20 @@ export const entries=(status=false,node=process.execPath)=>Object.fromEntries(
   Object.entries(modes).filter(([name])=>status||name==='bratbot')
     .map(([name,options])=>[name,{command:node,args:[server,...options]}]));
 
-// The packaged app reads its own copy of the file. Its Edit Config button can
-// open the other one, so prefer the packaged file whenever it exists.
+// The Store app keeps this file in its own data folder. Current versions moved that
+// folder to Claude-Data and read nothing else. Older ones used a private copy in
+// Packages, or the classic folder until that copy existed.
 export async function findConfig({APPDATA,LOCALAPPDATA}=process.env){
-  const folders=[LOCALAPPDATA&&join(LOCALAPPDATA,'Packages','Claude_pzs8sxrjxfjjc','LocalCache','Roaming','Claude'),
-    APPDATA&&join(APPDATA,'Claude')].filter(Boolean);
-  for(const folder of folders)if(await exists(join(folder,file)))return join(folder,file);
-  for(const folder of folders)if(await exists(folder))return join(folder,file);
-  return null;
+  const packages=LOCALAPPDATA?(await readdir(join(LOCALAPPDATA,'Packages')).catch(()=>[]))
+    .filter(name=>/^(AnthropicPBC\.)?Claude_[a-z0-9]+$/i.test(name)):[];
+  const find=async folders=>{
+    for(const folder of folders)if(await exists(join(folder,file)))return join(folder,file);
+    for(const folder of folders)if(await exists(folder))return join(folder,file);
+    return null;
+  };
+  return await find(packages.map(name=>join(LOCALAPPDATA,'Claude-Data',name.toLowerCase())))
+    ??find([...packages.map(name=>join(LOCALAPPDATA,'Packages',name,'LocalCache','Roaming','Claude')),
+      ...(APPDATA?[join(APPDATA,'Claude')]:[])]);
 }
 
 async function read(path){
@@ -37,8 +43,11 @@ async function read(path){
     throw Error('The Claude Desktop file has an unexpected layout. Nothing was changed.');
   return {before,config};
 }
-// Claude Desktop can rewrite this file. Report what is in it now.
-export const installed=async path=>Object.keys((await read(path)).config.mcpServers??{}).filter(name=>name in modes);
+// Claude Desktop can rewrite this file. Report the names in it now.
+export async function listed(path){
+  const names=Object.keys((await read(path)).config.mcpServers??{});
+  return {bratbot:names.filter(name=>name in modes),others:names.filter(name=>!(name in modes))};
+}
 
 export async function configure(path,action,{status=false,node}={}){
   if(!['install','remove'].includes(action))throw Error('Unknown action.');
@@ -89,7 +98,11 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   }
   console.log('Claude Desktop file',path);
   try{
-    if(action==='show')console.log('Set up now:',(await installed(path)).join(', ')||'nothing yet');
+    if(action==='show'){
+      const {bratbot,others}=await listed(path);
+      console.log('Set up now:',bratbot.join(', ')||'nothing yet');
+      console.log('Other tools in this file:',others.join(', ')||'none');
+    }
     else{
       const {changed,backup}=await configure(path,action,{status});
       console.log(changed?action==='install'?'Bratbot added.':'Bratbot removed.':'Already up to date.');

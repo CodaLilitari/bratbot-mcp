@@ -22,10 +22,12 @@ pwsh -NoProfile -File .\Setup-Speech.ps1
 
 1. Quit Claude from its tray icon. Closing the window leaves it running.
 2. Run `node .\claude-config.mjs install`. Add `--status` for a second server with battery, dock and task readings. That one also needs a remembered ECOVACS sign-in from `Read Bratbot.cmd`.
-3. Open Claude. **Settings → Developer** should list `bratbot`.
+3. Open Claude. **Settings → Desktop app → Manage**, next to Extensions, should list `bratbot` under Local MCP servers. Older versions list it under **Settings → Developer**.
 4. Ask Claude to check Bratbot’s capabilities. Expect `physicalWrites` false, `browserSignIn` false and `audioReplies` false.
 
 Run `node .\claude-config.mjs` without an action to see the entry, the file Claude reads, what is set up now and what is missing. Use `remove` to take both entries out.
+
+Claude has kept this file in several places. Store versions from late 2026 [use `%LOCALAPPDATA%\Claude-Data`](https://github.com/TGoodhew/GPIB-MCP/issues/175) and ignore the older ones. The command looks there first. It also names the other tools in the file it found. If Claude shows a local tool that is missing from that list, Claude reads another file. Pass that one with `--config PATH`.
 
 The command changes only its own entries. It keeps the previous file next to the original with `.previous` added to the name. That copy can hold keys from your other servers, so protect it the same way. Some owners report that Claude Desktop [rewrote this file](https://github.com/anthropics/claude-code/issues/34359). If Bratbot disappears, quit Claude and run `install` again.
 
@@ -61,6 +63,6 @@ Remembered access lets the camera start with nobody at the PC. Any chat that can
 | `STOP_UNCONFIRMED` | End Live View in Home Assistant, then disconnect again. The server clears the warning only when Home Assistant reports that the view has ended. |
 | `recognition: unavailable` | Run `Setup-Speech.ps1`. |
 | One operation already in progress | Wait for the named call, or disconnect to end it. |
-| No Bratbot tools | Run `node .\claude-config.mjs`. Check the file, then quit and reopen Claude. |
+| No Bratbot tools | Run `node .\claude-config.mjs`. It should list Bratbot beside your other local tools. Then quit and reopen Claude. |
 
 Other hosts can use the same options. See the [example configuration](codex.example.toml).
