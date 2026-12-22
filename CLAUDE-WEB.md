@@ -2,7 +2,7 @@
 
 A chat on claude.ai or in the phone app cannot reach a program on your PC. This gives it a way in through [Tailscale Funnel](https://tailscale.com/kb/1223/funnel), for as long as a window on the PC stays open. The chat can then use the camera, the speaker and short microphone replies, and it can [ask to drive](CLAUDE-DESKTOP.md#let-claude-drive).
 
-This has run with a pretend robot only. It has not yet been used through Tailscale or from Claude.
+This has worked [once with the robot](FIELD-NOTES.md#a-first-visit-from-the-web), from an ordinary chat with an older Claude model.
 
 ## Set it up once
 
@@ -10,10 +10,10 @@ This has run with a pretend robot only. It has not yet been used through Tailsca
 2. Install [Tailscale](https://tailscale.com/download) and sign in. The free plan is enough.
 3. Run `node .\remote.mjs --check`. It only reads. It lists what already goes through Tailscale on this PC and the address Bratbot would use.
 4. Double-click `Share Bratbot with Claude.cmd`. The first time, Tailscale may ask you to allow Funnel on its own page. A new public name can take several minutes to work.
-5. In Claude on the web, [add a custom connector](https://claude.com/docs/connectors/custom/remote-mcp) with the address from the window. Press **Connect** and type the eight digits from the window.
-6. Turn the connector on in the chat that should use it.
+5. In Claude on the web, [add a custom connector](https://claude.com/docs/connectors/custom/remote-mcp) with the address from the window. Keep the sign-in settings it detects. Press **Connect** and type the eight digits from the window.
+6. The connector starts turned on in every chat. Turn it off where it does not belong, under **+**, then **Connectors**.
 
-Next time, only step 4 is needed. The pairing is kept.
+Next time, only step 4 is needed. The pairing is kept, and so is the address.
 
 ## Who can get in
 
@@ -27,7 +27,7 @@ Closing the window removes the public address, ends driving and releases the cam
 
 The address contains your PC’s Tailscale name. It appears in public certificate logs, so strangers will find it and knock. The console window lists those who tried the connector itself.
 
-Leave the camera, speaker and microphone tools on ask first if other people use the room. Never type a code for a page you did not open yourself.
+Leave the camera, speaker and microphone tools on ask first. A chat set to approve tools by itself will not ask. Never type a code for a page you did not open yourself.
 
 ## What is different from Claude Desktop
 

@@ -14,19 +14,27 @@ export const localVoices=process.platform==='win32'&&isAbsolute(folder)&&existsS
 // Every name except Zira needs a profile in voice.py.
 export const voices=Object.freeze(['coda','lily','red','zira']);
 const maxBytes=24000*2*10;
+// Most of this is loading the model. A busy PC can need 25 seconds for a ten-second line.
+export const renderLimitMs=45000;
 const cancelled=()=>new DOMException('Speech synthesis cancelled.','AbortError');
 const failed=()=>Error('Local speech synthesis failed.');
+
+// The voices read symbols out by name, so a heart becomes "black heart". Leave them out.
+export const speakable=text=>text
+  .replace(/\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|\uFE0F|\u200D\p{Extended_Pictographic})*|[*_~`]/gu,' ')
+  .replace(/\p{Zs}+/gu,' ').replace(/ (?=[.,!?;:])|^ | $/g,'');
 
 // Return one complete utterance or fail. Never pass a partial phrase to the speaker.
 export async function synthesize(text,signal,gainDb=0,voice='zira'){
   if(signal?.aborted)throw cancelled();
   if(!voices.includes(voice))throw new TypeError('Unknown voice.');
   if(!Number.isFinite(gainDb)||gainDb < -12||gainDb>3)throw new TypeError('Invalid speech gain.');
+  if(typeof text==='string')text=speakable(text);
   if(typeof text!=='string'||text.length>240||!/[\p{L}\p{N}]/u.test(text)||
      /[<>\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(text)){
     throw new TypeError('Use one line of plain text, 1 to 240 characters.');
   }
-  const line=respell(text.trim());
+  const line=respell(text);
   if(line.length>240)throw new RangeError('Speech exceeds 240 characters. Shorten the message.');
   if(process.platform!=='win32')throw Error('Local speech requires Windows.');
   const {SystemRoot}=process.env;
@@ -40,7 +48,7 @@ export async function synthesize(text,signal,gainDb=0,voice='zira'){
       env:{SystemRoot,OPENBLAS_NUM_THREADS:'1',OMP_NUM_THREADS:'1'}});
     const chunks=[];
     let length=0,done=false;
-    const timer=setTimeout(()=>finish(Error('Local speech synthesis timed out.')),12000);
+    const timer=setTimeout(()=>finish(new DOMException('Local speech synthesis timed out.','TimeoutError')),renderLimitMs);
     const abort=()=>finish(cancelled());
     const fail=()=>finish(failed());
     function finish(error,pcm){

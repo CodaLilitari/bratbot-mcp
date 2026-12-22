@@ -28,7 +28,7 @@ On a Windows 11 PC the driving tests pass and the real window opened in front wi
 
 ## Claude on the web, on `claude-drive`
 
-[The guide](CLAUDE-WEB.md) covers setup and who can get in. It has not been used through Tailscale or from Claude yet.
+[The guide](CLAUDE-WEB.md) covers setup and who can get in. A chat on claude.ai has [used it once](FIELD-NOTES.md#a-first-visit-from-the-web) with the robot. The fixes that followed that visit are tested offline only.
 
 | Part | What it does |
 | --- | --- |
@@ -62,7 +62,7 @@ A listen reply still puts a requested WAV after the text and images. A transcrib
 ## What was checked
 
 - The first three problems were reproduced on `ede193b` through real stdio, using a loopback stand-in for Home Assistant. They no longer occur on this branch.
-- 146 Node tests on Linux for `claude-host`, 187 on `claude-drive`. None fail. 10 and 13 are skipped because they need Windows or the optional installs.
+- 146 Node tests on Linux for `claude-host`, 189 on `claude-drive`. None fail. 10 and 13 are skipped because they need Windows or the optional installs.
 - `setup.ps1` on Windows 11 with Node 24. 134 of 143 passed, none failed and 9 optional tests were skipped. That run was three tests older.
 - Breaking each new behavior in a copy made a test fail, 19 of 19.
 - A supervised turn still finishes its releases after the client disconnects. This used a stand-in for the turn.
@@ -74,7 +74,7 @@ A listen reply still puts a requested WAV after the text and images. A transcrib
 
 ## Next session on the PC
 
-1. Run `node .\remote.mjs --check`, then follow [Use Bratbot from Claude on the web](CLAUDE-WEB.md) once with someone beside the robot.
+1. Say a line of nine to ten seconds through the robot while the PC is busy. It failed once before the limit was raised.
 2. Press **STOP** during a longer press and during a trip home. Write down how late it lands each time.
 3. Listen for one reply that uses a name, and see whether the transcript gets it.
 4. Interrupt one start with a disconnect, then confirm in Home Assistant that the view has ended.
@@ -84,6 +84,8 @@ A listen reply still puts a requested WAV after the text and images. A transcrib
 ## Open decisions
 
 - **Voice extension on the running instance.** Both recorded sessions used estimated reply timing, which points to an older copy. It works. Rebuilding it with the [voice guide](native/VOICE.md) would give measured timing.
+- **Staying off the dock.** Twice the robot went home by itself after one move. A watcher could cancel that while a person allows driving. Today only the next move does.
+- **Proof of playback.** `bratbot_speak` cannot tell whether a line was heard. The robot’s microphone may pick up its own speaker. Nobody has tried.
 - **Shorter replies.** A listen always runs for its full window. Ending early on silence needs a change in the extension.
 
 ## Related work elsewhere

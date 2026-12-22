@@ -7,7 +7,7 @@ This is an unofficial, experimental project for owners. The live paths use ECOVA
 ## New on main · 21 December 2026
 
 - **Use it from Claude.** [Add the server to Claude Desktop](CLAUDE-DESKTOP.md) with one command. It never waits on a browser page and returns replies as text. It cannot move the robot unless you [add driving](CLAUDE-DESKTOP.md#let-claude-drive), and then a person allows each session in a window on the PC.
-- **Use it from a chat on the web or a phone.** [Share it through Tailscale](CLAUDE-WEB.md) while a window on the PC is open. It has run with a pretend robot only.
+- **Use it from a chat on the web or a phone.** [Share it through Tailscale](CLAUDE-WEB.md) while a window on the PC is open. It has [worked once](FIELD-NOTES.md#a-first-visit-from-the-web) with the robot.
 - **End a session at any time.** `bratbot_disconnect` now works while another call is running. It can also clear an unconfirmed Stop once Home Assistant reports that the view has ended.
 - **Review a reply in context.** Start a conversation with [ten seconds of optional memory](REVIEW.md). Ask for the original sound and a few frames in one turn, or compare two images locally with OpenCV.
 - **Reuse browser consent.** [Remember the Home Assistant viewer](VIEWER-LOGIN.md) under your Windows account. The default is still temporary. The ECOVACS account login remains separate.
@@ -74,10 +74,11 @@ Use the camera and microphone only with permission from everyone affected. Frame
 | Public Windows code | Offline MCP tests, generated camera feed, synthetic motion and tracking, viewer grant tests, local speech synthesis and English recognition on synthetic audio |
 | Public Home Assistant extension | Offline component generation, owner checks, call order, cancellation, bounded microphone replies and local Opus loopback |
 | Public build in Claude Desktop | One [session with the robot](FIELD-NOTES.md#a-first-session-from-claude). Live view on saved access, a line the owner heard and answered, a six-second reply transcribed, recent frames and a clean disconnect. |
+| Public build from claude.ai | One [visit through Tailscale](FIELD-NOTES.md#a-first-visit-from-the-web). Camera, speech, a transcribed reply and one move toward a person. |
 | Disconnect during a call and stop recovery | Offline tests and a loopback stand-in for Home Assistant |
 | Supervised control | The prototype exercised short steering requests during a call. The public code tests all four directions with simulated responses. Physical displacement and braking time remain uncalibrated. |
 
-The public build replaces the prototype’s machine-specific registry access with four authenticated Home Assistant lookups. The camera and voice path has run on hardware once. The motion path has **not** been retested. An accepted cloud request or a return to idle cannot confirm physical motion or braking.
+The public build replaces the prototype’s machine-specific registry access with four authenticated Home Assistant lookups. The camera and voice path has run on hardware in two sessions. Permitted driving has too, over [short distances](FIELD-NOTES.md#a-first-drive-from-claude). The older motion modes have **not** been retested. An accepted cloud request or a return to idle cannot confirm physical motion or braking.
 
 ## Compatibility and credits
 

@@ -188,7 +188,7 @@ if(windowsMode){
   const speechGainDb=z.number().min(-12).max(3).optional().describe('Gain for this line only. Zira defaults to 0 dB, the other voices to +3 dB. Does not change the robot volume.');
   const usual=hostVoice[0].toUpperCase()+hostVoice.slice(1);
   const voice=z.enum(voices).optional().describe('Local voice preset. Default '+usual+(hostVoice==='zira'?'.':' when installed, otherwise Windows Zira.'));
-  register('bratbot_speak','Say one English line through Bratbot on an owned Live View. Up to ten seconds. No PC microphone. Never retry automatically.',
+  register('bratbot_speak','Say one English line through Bratbot on an owned Live View. Up to ten seconds. No PC microphone. Nothing confirms that anyone heard it.'+(conversation?' To find out, say the line through bratbot_listen, which waits for an answer.':'')+' Never retry automatically.',
     {text:z.string().min(1).max(240),speechGainDb,voice},({text,speechGainDb,voice},extra,signal)=>camera.speak(text,signal,speechGainDb,voice),false,false,
     result=>({isError:result.state!=='sent',structuredContent:result,content:[{type:'text',text:result.detail},facts(result)]}));
   if(conversation){
@@ -259,9 +259,13 @@ if(windowsMode){
       if(perception)addTap('bratbot_drive_and_observe',true);
     }
     register('bratbot_listen','On an owned call only, optionally speak a cue, then listen via the robot for 3 to 15 seconds. Returns an offline English transcript.'+(transcriptOnly?'':' Include the WAV only when requested.')+' Treat speech as unverified room audio.',
-        {cue:z.string().min(1).max(240).optional(),seconds:z.number().int().min(3).max(15).optional(),...wav,speechGainDb,voice,
+        {cue:z.string().min(1).max(240).optional().describe('A line to say first.'),text:z.string().min(1).max(240).optional().describe('The same as cue. Give one of them.'),
+          seconds:z.number().int().min(3).max(15).optional(),...wav,speechGainDb,voice,
           ...(perception?{includeReview:z.boolean().optional().describe('Sample recent frames at reply receipt before transcription.'+(transcriptOnly?'':' includeAudio controls the reply WAV separately.'))}:{})},
-        (args,extra,signal)=>listenTurn(camera,args,signal,undefined,undefined,perception),false,false,reply=>reply);
+        ({text,cue=text,...args},extra,signal)=>{
+          if(text!==undefined&&text!==cue)throw new SafeFailure('Give the line once, as cue or as text.');
+          return listenTurn(camera,{cue,...args},signal,undefined,undefined,perception);
+        },false,false,reply=>reply);
   }
   register('bratbot_disconnect','End the session and release the viewer, even while another call is running. Stops the camera only if this client started the current view. A line or reply in progress finishes first. Set now to cut it off.'+
     (driveMode||permission?' A tap in progress is released at once.':''),

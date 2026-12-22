@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {synthesize,localVoices,voices} from './native/synthesize.mjs';
+import {speakable,synthesize,localVoices,voices} from './native/synthesize.mjs';
 
 const line="Hello there. This is a test. Can you hear me?";
 const windows={skip:process.platform!=='win32'||process.env.BRATBOT_TEST_SPEECH!=='1',timeout:15000};
@@ -18,6 +18,13 @@ test('rejects invalid text without echoing it',async()=>{
     'private\nline','private\u0000','private\u2028','private\u202e','private\ud800']){
     await assert.rejects(synthesize(input),error=>error instanceof TypeError&&!error.message.includes('private'));
   }
+});
+
+test('symbols stay silent and the words stay as written',async()=>{
+  for(const [written,spoken] of [["Hey you. It’s me. 🖤","Hey you. It’s me."],['Hey 🖤.','Hey.'],['You *came* right _up_ to me 🦊👑','You came right up to me'],
+    ['Good\u00a0morning ❤️ to you 👨‍👩‍👧!','Good morning to you!'],['Wait… 9 to 5 — it’s #1, ok?','Wait… 9 to 5 — it’s #1, ok?'],['🖤','']])
+    assert.equal(speakable(written),spoken);
+  await assert.rejects(synthesize('🖤 🦊'),TypeError);
 });
 
 test('already aborted requests never start rendering',async()=>{

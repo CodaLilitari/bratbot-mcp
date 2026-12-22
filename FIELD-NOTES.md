@@ -35,6 +35,23 @@ Two things changed because of this. A call that ends a trip home no longer moves
 
 About ten minutes later the robot was still where the drive had left it, idle at 98%. A person pressed **Allow** again and one request sent it home. It docked itself in 53 seconds, and a separate reading showed it charging. The camera was off. Nobody pressed **STOP** in either session, so how late that lands is still unknown.
 
+## A first visit from the web
+
+Later on 22 December a chat on claude.ai used the robot through [Tailscale Funnel](CLAUDE-WEB.md). It ran an older Claude model that had not used the tools before. The owner added the connector, typed the code once and stayed near the robot.
+
+In eight minutes it started the camera, spoke, listened, asked to drive and made one forward move toward the owner. The owner heard it. One reply was transcribed word for word. The move returned pictures from before and after. The robot then went back to its dock by itself, the second time we have seen that.
+
+| What went wrong | What changed |
+| --- | --- |
+| Before the visit, the second call of a test came back as Bad Gateway and never arrived. Tailscale keeps idle connections for 90 seconds and this server closed them after about five. | The server now keeps them for 120. With a copy of that proxy, 257 of 1,600 calls failed at the critical moment before and none after. |
+| The first spoken line failed with “could not render”. It is 9.6 seconds long. Preparing it takes about five seconds on that PC, and 25 on a busy test machine. The limit was 12, and another job had just started. That is the likely cause, not a proven one. | The limit is 45 seconds, and running out of time has its own message. |
+| The model gave `bratbot_listen` its line as `text`, the name `bratbot_speak` uses. | Both names work. |
+| It could not tell whether a spoken line had been heard. | The tool now points to `bratbot_listen`, which waits for an answer. |
+
+While looking into this we found that the voices read a heart or an asterisk out by name. Symbols are now left out.
+
+The model asked for two more things. Both need the robot: hearing the robot’s own voice through its microphone as proof that a line played, and holding off the trip home while a person allows driving.
+
 ## Hearing names
 
 That mistake led to a change. The recognizer had been told to expect only “Bratbot”. It now expects Red, Coda and Lily too. We compared both settings offline with the same pinned model, on synthetic speech in several accents with simulated room noise. The wording was picked on other clips.

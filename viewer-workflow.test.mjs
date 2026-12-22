@@ -106,6 +106,21 @@ test('one spoken line requires a fresh owned call, and does not expose text or r
   assert.deepEqual(other.buttons,[]);
 });
 
+test('a PC too busy to prepare the line says so and sends nothing',async()=>{
+  const f=fixture();
+  let sends=0,problem=new DOMException('PRIVATE','TimeoutError');
+  f.send=async()=>{sends++;};
+  const cam=windowsCamera({open:f.open,render:async()=>{throw problem;}});
+  await cam.start(signal());
+  const slow=await cam.speak('PRIVATE',signal());
+  assert.deepEqual([slow.state,sends],['synthesis_slow',0]);
+  assert.match(slow.detail,/too busy[^]*Nothing was said/);
+  problem=Error('PRIVATE');
+  assert.equal((await cam.speak('PRIVATE',signal())).state,'synthesis_failed');
+  assert.equal(sends,0);
+  await cam.close();
+});
+
 test('failed line never retries, and closing interrupts a pending line and stops its call once',async()=>{
   const f=fixture();
   const cam=windowsCamera({open:f.open,render:async()=>Buffer.alloc(24000,4)});

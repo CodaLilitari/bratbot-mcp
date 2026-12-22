@@ -26,6 +26,9 @@ test('conversation explicitly advertises robot audio and rejects invalid duratio
   assert.equal(reply.isError,true);
   assert.equal(reply.structuredContent.state,'not_live');
   assert.equal(reply.content.some(c=>c.type==='audio'),false);
+  // Models often reach for text, the name that bratbot_speak uses.
+  assert.equal((await call('bratbot_listen',{text:'Hello?',seconds:4})).structuredContent.state,'not_live');
+  assert.match((await call('bratbot_listen',{text:'One.',cue:'Two.'})).content[0].text,/line once/);
   assert.ok((await call('bratbot_disconnect',{now:'yes'})).isError);
   assert.deepEqual((await call('bratbot_disconnect',{now:true})).structuredContent,
     {source:'windows-ha-mjpeg',sessionOpen:false});

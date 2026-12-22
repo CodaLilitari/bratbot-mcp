@@ -1,6 +1,6 @@
 import {SafeFailure,signIn,withSignal} from '../stock.mjs';
 import {localService,homeVideo,notifyMemory,viewerIdle} from './ha-viewer.mjs';
-import {synthesize,localVoices} from './synthesize.mjs';
+import {synthesize,localVoices,renderLimitMs} from './synthesize.mjs';
 
 const speechDetails={
   heard:'Received a short clip from the X1 microphone. Speech content is unverified.',
@@ -26,7 +26,8 @@ const speechDetails={
   sign_in:'Home Assistant authorization expired.',
   invalid_text:'Use one plain text line up to 240 characters.',
   too_long:'Shorten the line to ten seconds or less.',
-  synthesis_failed:'Windows could not render the speech.'
+  synthesis_failed:'Windows could not render the speech.',
+  synthesis_slow:'The PC was too busy to prepare the speech in time. Nothing was said. Try again or use a shorter line.'
 };
 function speechResult(result,seconds){
   const state=typeof result?.state==='string'&&Object.hasOwn(speechDetails,result.state)?result.state:'unconfirmed';
@@ -223,13 +224,14 @@ export function windowsCamera({linked=localService,open=homeVideo,idleMs=15000,r
     if(!current.owned)return speechResult({state:'not_owned'});
     clearTimeout(timer);
     opening=new AbortController();
-    const stop=AbortSignal.any([signal,opening.signal,AbortSignal.timeout(53000+(seconds||0)*1000)]);
+    // Rendering, then the call. A tap that shares the call keeps its shorter time.
+    const stop=AbortSignal.any([signal,opening.signal,AbortSignal.timeout((drive?53000:renderLimitMs+41000)+(seconds||0)*1000)]);
     let pcm;
     try{
       try{pcm=seconds&&text===undefined?Buffer.alloc(960):await render(text,stop,gainDb,voice);}
       catch(e){
         return speechResult({state:stop.aborted?'interrupted':e instanceof RangeError?'too_long':
-          e instanceof TypeError?'invalid_text':'synthesis_failed'});
+          e instanceof TypeError?'invalid_text':e?.name==='TimeoutError'?'synthesis_slow':'synthesis_failed'});
       }
       stop.throwIfAborted();
       await current.next(stop);
