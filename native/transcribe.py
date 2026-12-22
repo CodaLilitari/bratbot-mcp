@@ -26,9 +26,11 @@ def main():
     audio *= 0.8 / max(peak, 2048)
     recognizer = WhisperModel(str(model), device="cpu", compute_type="int8",
                               cpu_threads=4, local_files_only=True)
+    # Expect the robot and the voices by name. FIELD-NOTES.md has the gain and the cost.
     segments, _ = recognizer.transcribe(
         audio, language="en", beam_size=2, temperature=0.0, max_new_tokens=128,
-        hotwords="Bratbot", condition_on_previous_text=False,
+        hotwords="Talking with Red, Coda, Lily and Bratbot.",
+        condition_on_previous_text=False,
         without_timestamps=True, vad_filter=True,
         vad_parameters=dict(threshold=0.35, min_speech_duration_ms=100,
                             min_silence_duration_ms=500, speech_pad_ms=250),

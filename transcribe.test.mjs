@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {synthesize} from './native/synthesize.mjs';
+import {readFile} from 'node:fs/promises';
+import {synthesize,voices} from './native/synthesize.mjs';
 import {transcribe} from './native/transcribe.mjs';
 
 const local={skip:process.platform!=='win32'||process.env.BRATBOT_TEST_SPEECH!=='1',timeout:65000};
@@ -10,6 +11,13 @@ test('local recognition rejects invalid clips and honours pre-cancellation',asyn
   for(const bad of [null,'audio',new Uint8Array(2),Buffer.alloc(0),Buffer.alloc(3),Buffer.alloc(max+2)])
     await assert.rejects(transcribe(bad),TypeError);
   await assert.rejects(transcribe(Buffer.alloc(2),AbortSignal.abort()),{name:'AbortError'});
+});
+
+test('recognition expects the robot and every named voice',async()=>{
+  const source=await readFile(new URL('./native/transcribe.py',import.meta.url),'utf8');
+  const expected=/hotwords="([^"]+)"/.exec(source)?.[1]??'';
+  for(const name of ['bratbot',...voices.filter(voice=>voice!=='zira')])
+    assert.match(expected,new RegExp('\\b'+name+'\\b','i'));
 });
 
 test('local recognition cancels an active subprocess',local,async()=>{

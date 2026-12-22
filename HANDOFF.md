@@ -15,6 +15,7 @@ This covers the `claude-host` branch, built on `ede193b`. It fixes three session
 | Two local voices, one fixed default | A Red preset, and `--voice=NAME` sets the default for one host. The Claude entry uses Red. | `native/voice.py`, `native/synthesize.mjs`, `server.mjs` |
 | The voice guide linked the v1.1 model release, whose model file fails the pinned digest, so setup refused it. | It links the v1.0 release, which matches both digests. | [Voices](VOICES.md) |
 | A misread name had to be respelled in every line. | `say-as.mjs` keeps spellings on the PC and applies them to every voice. | `say-as.mjs`, `native/synthesize.mjs` |
+| The recognizer expected one name, “Bratbot”. | It expects the three local voices by name too. It hears names more often and very occasionally invents one. | `native/transcribe.py`, [field notes](FIELD-NOTES.md#hearing-names) |
 | No setup for Claude Desktop | `claude-config.mjs` adds, shows or removes the entry. It cannot write a motion mode. | [Guide](CLAUDE-DESKTOP.md) |
 
 A listen reply still puts a requested WAV after the text and images. A transcribed reply is now one JSON block with the transcript and call state together.
@@ -22,27 +23,27 @@ A listen reply still puts a requested WAV after the text and images. A transcrib
 ## What was checked
 
 - The first three problems were reproduced on `ede193b` through real stdio, using a loopback stand-in for Home Assistant. They no longer occur on this branch.
-- 145 Node tests on Linux. 135 pass and none fail. 10 are skipped because they need Windows or the optional installs.
-- `setup.ps1` on Windows 11 with Node 24. 134 of 143 passed, none failed and 9 optional tests were skipped. That run was two tests older.
+- 146 Node tests on Linux. 136 pass and none fail. 10 are skipped because they need Windows or the optional installs.
+- `setup.ps1` on Windows 11 with Node 24. 134 of 143 passed, none failed and 9 optional tests were skipped. That run was three tests older.
 - Breaking each new behavior in a copy made a test fail, 19 of 19.
 - A supervised turn still finishes its releases after the client disconnects. This used a stand-in for the turn.
 - The Python voice tests pass, including the generator against Live View 0.8.4. The voice extension itself is unchanged.
 - The Red preset ran through `voice.py` on Linux with the pinned model. A local recognizer got all eight test lines right. It is as loud as Coda at the same gain.
-- On the same PC, viewer access was approved once, saved and read back. `claude-config.mjs` then added the entry beside three local tools that Claude already shows. An earlier version of the command wrote to a folder that this Claude version no longer reads.
-- **Not checked:** the robot, or Bratbot running inside Claude Desktop.
+- On that Windows PC, viewer access was approved once, saved and read back. `claude-config.mjs` then added the entry beside three local tools that Claude already shows. An earlier version of the command wrote to a folder that this Claude version no longer reads.
+- One [live session](FIELD-NOTES.md#a-first-session-from-claude) with the robot from Claude Desktop: start, look, a cue with a six-second reply, three recent frames, disconnect. Everything returned as intended.
+- **Not checked with the robot:** disconnecting during a call, clearing an unconfirmed Stop, telemetry from Claude, and motion.
 
 ## Next session on the PC
 
-1. On the tested PC, setup is done and the entry is in place. Quit and reopen Claude, then check that Bratbot’s tools appear.
-2. On any other PC, run `setup.ps1` and follow [Use Bratbot from Claude](CLAUDE-DESKTOP.md). An earlier prototype’s saved viewer access is separate.
-3. With the robot docked, run one short session: start, look, one cue with a six-second reply, disconnect. This would be the first full hardware check of the public build.
-4. During that session, note whether pictures arrive as pictures or as files, how long each call takes and how the Red voice sounds through the robot.
-5. Interrupt one start with a disconnect, then confirm in Home Assistant that the view has ended.
+1. Listen for one reply that uses a name, and see whether the transcript gets it.
+2. Interrupt one start with a disconnect, then confirm in Home Assistant that the view has ended.
+3. Restart Home Assistant once and check that the saved viewer access still opens the view.
+4. On another PC, run `setup.ps1` and follow [Use Bratbot from Claude](CLAUDE-DESKTOP.md). An earlier prototype’s saved viewer access is separate.
 
 ## Open decisions
 
 - **Forward tap without a map.** The prototype accepted one more state for a forward tap during a call: lifted, no map, position not flagged invalid. The public preflight declines it. This branch leaves that check alone. Port it only as a deliberate choice, with the owner beside the robot.
-- **Voice extension on the running instance.** The last recorded session used estimated reply timing, which points to an older copy. It works. Rebuilding it with the [voice guide](native/VOICE.md) would give measured timing.
+- **Voice extension on the running instance.** Both recorded sessions used estimated reply timing, which points to an older copy. It works. Rebuilding it with the [voice guide](native/VOICE.md) would give measured timing.
 - **Shorter replies.** A listen always runs for its full window. Ending early on silence needs a change in the extension.
 
 ## Related work elsewhere

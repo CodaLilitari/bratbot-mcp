@@ -45,4 +45,4 @@ Use one word of letters for each. `node .\say-as.mjs list` shows the current spe
 
 ## About Red
 
-Red is lower and huskier than Lily and quicker than Coda. The blend is 55% Emma, 25% Nicole and 20% Sarah, so its largest part is a British voice reading American pronunciation. It was chosen by measurement, not by ear. Sixteen blends were rendered and compared for pitch, breathiness, difference from the other two presets and how well a local recognizer understood them through a simulated small speaker. No one has heard it on the robot yet.
+Red is lower and huskier than Lily and quicker than Coda. The blend is 55% Emma, 25% Nicole and 20% Sarah, so its largest part is a British voice reading American pronunciation. It was chosen by measurement, not by ear. Sixteen blends were rendered and compared for pitch, breathiness, difference from the other two presets and how well a local recognizer understood them through a simulated small speaker. The owner has heard one line of it through the robot and understood it.

@@ -71,10 +71,11 @@ Use the camera and microphone only with permission from everyone affected. Frame
 | Stock X1 OMNI prototype, firmware 2.3.9, reported hardware 0.1.1 | Owner sign-in and telemetry, distinct 864 × 480 live frames, a spoken line heard by the owner, and microphone replies during the same viewing session |
 | Public Windows code | Offline MCP tests, generated camera feed, synthetic motion and tracking, viewer grant tests, local speech synthesis and English recognition on synthetic audio |
 | Public Home Assistant extension | Offline component generation, owner checks, call order, cancellation, bounded microphone replies and local Opus loopback |
-| Claude Desktop entry, disconnect and stop recovery | Offline tests and a loopback stand-in for Home Assistant. Not yet tried in Claude Desktop or with the robot. |
+| Public build in Claude Desktop | One [session with the robot](FIELD-NOTES.md#a-first-session-from-claude). Live view on saved access, a line the owner heard and answered, a six-second reply transcribed, recent frames and a clean disconnect. |
+| Disconnect during a call and stop recovery | Offline tests and a loopback stand-in for Home Assistant |
 | Supervised control | The prototype exercised short steering requests during a call. The public code tests all four directions with simulated responses. Physical displacement and braking time remain uncalibrated. |
 
-The public build replaces the prototype’s machine-specific registry access with four authenticated Home Assistant lookups. It has **not** been retested end to end on hardware. An accepted cloud request or a return to idle cannot confirm physical motion or braking.
+The public build replaces the prototype’s machine-specific registry access with four authenticated Home Assistant lookups. The camera and voice path has run on hardware once. The motion path has **not** been retested. An accepted cloud request or a return to idle cannot confirm physical motion or braking.
 
 ## Compatibility and credits
 

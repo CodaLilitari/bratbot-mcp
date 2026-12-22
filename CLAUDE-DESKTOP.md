@@ -2,7 +2,7 @@
 
 Add this server to Claude Desktop on the PC that runs Home Assistant. Claude can then start the robot’s camera, look at a frame, say a line through the speaker and read a transcript of a short reply. The entry contains no tool that moves the robot.
 
-This has been checked with a stand-in for Home Assistant. It has **not** been tried in Claude Desktop or with the robot yet.
+This has worked once with the robot, asked from a phone chat linked to the PC. The [field notes](FIELD-NOTES.md#a-first-session-from-claude) say what was and was not checked.
 
 ## Prepare the PC once
 
@@ -47,7 +47,7 @@ The helper cannot write `--supervised` or `--conversation-drive`. Keep both out 
 
 1. Start Home Assistant. Then ask Claude to start Bratbot’s camera and describe the picture. Check that `startedHere` is true. A view someone else started can be watched, but not used for speech.
 2. Ask Claude to say a line and listen, for example with `{"cue":"Can you hear me?","seconds":6}`.
-3. For recent pictures, ask for one to three frames. A large reply can arrive as a file instead of pictures.
+3. For recent pictures, ask for one to three frames. Three arrived as pictures. A larger reply can arrive as a file.
 4. Ask Claude to disconnect. This works while another call is running. The view also closes after 90 seconds without a request.
 
 ## Permission and privacy
