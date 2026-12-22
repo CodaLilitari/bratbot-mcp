@@ -41,7 +41,7 @@ The command changes only its own entries. It keeps the previous file next to the
 | `--transcript-only` | Replies come back as text. No tool offers a recording. |
 | `--voice=red` | Claude speaks in the [Red preset](VOICES.md) when the optional voices are installed, otherwise in Windows Zira. |
 
-The helper cannot write `--supervised` or `--conversation-drive`. Keep both out of the file.
+The helper cannot write `--supervised` or `--conversation-drive`. Keep both out of the file. The Store app can also [redirect files that its tools create](https://github.com/TGoodhew/GPIB-MCP/issues/175), so the lock that allows one turn at a time may not be shared with another host.
 
 ## A first conversation
 

@@ -22,18 +22,19 @@ A listen reply still puts a requested WAV after the text and images. A transcrib
 ## What was checked
 
 - The first three problems were reproduced on `ede193b` through real stdio, using a loopback stand-in for Home Assistant. They no longer occur on this branch.
-- 144 Node tests on Linux. 134 pass and none fail. 10 are skipped because they need Windows or the optional installs.
-- `setup.ps1` on Windows 11 with Node 24. 134 of 143 passed, none failed and 9 optional tests were skipped. That run was one test older.
+- 145 Node tests on Linux. 135 pass and none fail. 10 are skipped because they need Windows or the optional installs.
+- `setup.ps1` on Windows 11 with Node 24. 134 of 143 passed, none failed and 9 optional tests were skipped. That run was two tests older.
 - Breaking each new behavior in a copy made a test fail, 19 of 19.
 - A supervised turn still finishes its releases after the client disconnects. This used a stand-in for the turn.
 - The Python voice tests pass, including the generator against Live View 0.8.4. The voice extension itself is unchanged.
 - The Red preset ran through `voice.py` on Linux with the pinned model. A local recognizer got all eight test lines right. It is as loud as Coda at the same gain.
-- **Not checked:** the robot or Claude Desktop.
+- On the same PC, viewer access was approved once, saved and read back. `claude-config.mjs` then added the entry beside three local tools that Claude already shows. An earlier version of the command wrote to a folder that this Claude version no longer reads.
+- **Not checked:** the robot, or Bratbot running inside Claude Desktop.
 
 ## Next session on the PC
 
-1. Check out this branch and run `setup.ps1`. It repeats the offline tests on Windows.
-2. Follow [Use Bratbot from Claude](CLAUDE-DESKTOP.md). Remember viewer access for this build. An earlier prototype’s saved access is separate.
+1. On the tested PC, setup is done and the entry is in place. Quit and reopen Claude, then check that Bratbot’s tools appear.
+2. On any other PC, run `setup.ps1` and follow [Use Bratbot from Claude](CLAUDE-DESKTOP.md). An earlier prototype’s saved viewer access is separate.
 3. With the robot docked, run one short session: start, look, one cue with a six-second reply, disconnect. This would be the first full hardware check of the public build.
 4. During that session, note whether pictures arrive as pictures or as files, how long each call takes and how the Red voice sounds through the robot.
 5. Interrupt one start with a disconnect, then confirm in Home Assistant that the view has ended.
