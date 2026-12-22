@@ -11,14 +11,19 @@ The `claude-drive` branch adds driving on top of it. **Driving has not moved the
 | `drive-window.ps1` | The window with **Allow** and **STOP**. It sends a sign of life several times a second and never contacts the robot. Its buttons stay off for the first 1.2 seconds, so a stray click or key cannot answer. |
 | `drive-permission.mjs` | Ties each tap to that window. Counts moves, keeps the time, and ends on STOP, silence, a crash, a disconnect or an unanswered release. After a no or a STOP it waits 30 seconds before it asks again. |
 | `permittedTap` in `native/drive-call.mjs` | One tap through the existing controller. The window, the picture and the host’s own signal must all hold at dispatch. |
-| `stock.mjs`, `x1-portal.mjs` | One permit runs one tap. Only a permit allows 300 ms in all four directions, or a tap when a lifted robot with no map reports its pose as valid. The older modes keep their limits. |
+| `stock.mjs`, `x1-portal.mjs` | One permit runs one tap. Only a permit allows 300 ms and more in all four directions, and any reported pose or location, because nothing is steered by it. The older modes keep their limits. |
+| Leaving the dock | Only a permit allows it, and only forward. The charging contacts let go long before the robot is out of its station, so the server keeps turning and reverse off until the host passes `clearOfDock`, which it may do only after the person says so. The ECOVACS app sends forward from the dock without a charging check. |
+| A return home | A robot that loses its contacts can start back by itself. The next permitted tap sends one task stop, waits for idle and reads everything again. It never does so below 25% battery. If the robot starts a task during a tap, the tap ends early. |
+| Longer presses | 600 and 1,000 ms, once a shorter tap has been answered under the same permission. |
 | `claude-config.mjs install --drive` | Adds the option to the Claude entry. A plain `install` removes it. |
 
 Checked offline: every way the permission can end, a STOP during a tap, one permit used twice, a stale picture, and the whole path over real stdio with a pretend Home Assistant, window and robot. In that run a STOP during a 300 ms tap sent the release after 91 ms and the backup at 600 ms.
 
 The window script also ran in PowerShell 7 with stand-in form parts and the real `drive-permission.mjs`. It ignored a press in the first 1.2 seconds. Allow, No, Escape, a key while driving, STOP, a freeze and the end of the session each did what they should. Its text fits at 100% scale, measured with a font of the same width.
 
-On a Windows 11 PC the driving tests pass and the real window opened in front with nothing connected. Its text and both buttons fit on a scaled 4K screen, the buttons came on after a moment, and it closed with its parent. **Not checked:** a person pressing **Allow** and **STOP** in it, and any movement.
+On a Windows 11 PC the driving tests pass and the real window opened in front with nothing connected. Its text and both buttons fit on a scaled 4K screen, the buttons came on after a moment, and it closed with its parent. A second pretend robot started in its station, turned back by itself once, and was driven out, turned and stopped.
+
+**Not checked:** a person pressing **Allow** and **STOP** in the window, any movement, and what the robot does when it leaves its station this way.
 
 ## What changed
 
@@ -53,7 +58,7 @@ A listen reply still puts a requested WAV after the text and images. A transcrib
 
 ## Next session on the PC
 
-1. First drive, on `claude-drive`: off the dock on clear, level floor with a person beside the robot. One 150 ms tap, then **STOP** during a 300 ms tap. Write down which way it moved, how far, and how late the stop was.
+1. First drive, on `claude-drive`: forward off the dock with a person beside the robot. Write down how far each press moves it, whether it tries to go back by itself, and how late a **STOP** during a longer press lands.
 2. Listen for one reply that uses a name, and see whether the transcript gets it.
 3. Interrupt one start with a disconnect, then confirm in Home Assistant that the view has ended.
 4. Restart Home Assistant once and check that the saved viewer access still opens the view.
@@ -61,7 +66,6 @@ A listen reply still puts a requested WAV after the text and images. A transcrib
 
 ## Open decisions
 
-- **Lifted robot without a map.** `claude-drive` accepts it in all directions, but only under the window. The older modes still decline it. Decide whether that is right after the first real session.
 - **Voice extension on the running instance.** Both recorded sessions used estimated reply timing, which points to an older copy. It works. Rebuilding it with the [voice guide](native/VOICE.md) would give measured timing.
 - **Shorter replies.** A listen always runs for its full window. Ending early on silence needs a change in the extension.
 

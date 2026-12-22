@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import {runtime} from './runtime.mjs';
 import {loadClient, matchDevice, SafeFailure, withSignal} from './stock.mjs';
-import {tapDurations,videoMessage} from './x1-video.mjs';
+import {permitDurations,tapDurations,videoMessage} from './x1-video.mjs';
 
 const sdk=runtime('ecovacs-deebot/library/command');
 const axios=createRequire(runtime.resolve('ecovacs-deebot'))('axios').default;
@@ -97,7 +97,8 @@ export async function readVideoSettings(device) {
     versionMatch:result.versionMatch??null};
 }
 const validLabel=value=>Number.isSafeInteger(value)||typeof value==='boolean'||
-  ['0','1','true','false','idle','move','pause','paused','working','clean','stop','charging','goCharging',
+  ['0','1','true','false','idle','move','pause','paused','working','clean','stop','charging','goCharging','returning',
+   'goCharging-washing','goCharging-ae','goCharging-aew','washing','drying',
    'ok','fail','failed','success','required','relocating','moving','localizing','start','end'].includes(value)
   ? value : value==null?null:'other';
 
@@ -108,9 +109,11 @@ function summarize(name,data){
     case 'getLiveLaunchPwdState':return {launchFlag:flag(data?.state),pinConfigured:flag(data?.hasPwd)};
     case 'getError': {
       const codes=Array.isArray(data?.code)?data.code:[data?.code];
-      // The X1 SDK defines an empty error-code array as no current errors.
-      // An absent code, in contrast, supplies no evidence.
-      return {faultFree:codes.every(code=>code===0||code==='0'),reportedCodes:codes.length};
+      // The X1 SDK defines an empty error-code array as no current errors, and 0 or 100
+      // as an operational robot. An absent code, in contrast, supplies no evidence.
+      const faults=codes.filter(code=>![0,'0',100,'100'].includes(code));
+      return {faultFree:!faults.length,reportedCodes:codes.length,
+        faultCodes:faults.map(Number).filter(Number.isSafeInteger)};
     }
     case 'getBattery':
       return {battery:Number.isInteger(data?.value)&&data.value>=0&&data.value<=100?data.value:null};
@@ -191,7 +194,7 @@ export function supervisedTap(until,voice=null) {
       if(!directions.includes(direction)||!voice.permit&&holdMs!==150||!(voice.signal instanceof AbortSignal)||!voice.canDispatch())
         throw new SafeFailure('No active drive call.');
     }else if(!['left','right'].includes(direction))throw new SafeFailure('Expected left or right.');
-    if(!tapDurations.includes(holdMs))throw new SafeFailure('Unknown tap duration.');
+    if(!(voice?.permit?permitDurations:tapDurations).includes(holdMs))throw new SafeFailure('Unknown tap duration.');
     if(consumed||!Number.isSafeInteger(until)||until-created>60000||Date.now()>=until||Date.now()<created)
       throw new SafeFailure('One-time joystick window closed.');
     consumed=true;
@@ -228,53 +231,94 @@ async function runPulse(session,signal,mark,direction,holdMs) {
     } catch {return {error:'unconfirmed release'};}
   };
   signal.throwIfAborted();
+  // The backup goes out at 600 ms. A longer hold gets it 300 ms after its release is
+  // due, or 300 ms after someone cuts it short.
+  const due=Math.max(600,holdMs+300);
+  const cut=new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));
   const first=wait(holdMs,null,{signal}).catch(()=>{}).then(release);
-  const backup=wait(600).then(release);
+  const backup=(due===600?wait(due):Promise.race([wait(due),cut.then(()=>wait(300))])).then(release);
   mark(direction+' submitted');
   const turn=await withSignal(signal,submitTurn).catch(()=>({error:'unconfirmed turn',http:null}));
   const stops=[first,backup];
-  if(performance.now()-start>=600)stops.push(release());
+  if(performance.now()-start>=due)stops.push(release());
   return {turn,stops:await Promise.all(stops),turnAttempted:true,direction,holdMs};
+}
+
+// A robot that loses its charging contacts can start back to its station by itself.
+// Under a person's permission, end that task before a tap. One send, no retry.
+async function cancelReturn(session,signal) {
+  const command=new sdk.Stop();
+  const params=sdk.getRequestObject(session,command);
+  const {act,id,...extra}=params.payload?.body?.data??{};
+  if(params.cmdName!=='clean'||params.td!=='q'||act!=='stop'||Object.keys(extra).length)
+    throw new SafeFailure('Unexpected task stop.');
+  await postOnce(session,command,params);
+  for(let n=0;n<8;n++){
+    await wait(400,null,{signal});
+    const task=await readOnce(session,new sdk.GetCleanState_V2());
+    if(task.accepted&&task.deviceCode===0&&task.state==='idle')return true;
+  }
+  return false;
 }
 
 async function driveTrial(session,signal,mark,kind,window) {
   const before={};
-  const started=performance.now();
+  const permit=window?.voice?.permit;
+  let started=performance.now(),returnCancelled;
   let baseline;
   const turning=isTap(kind);
   // Use the same baseline for the stop-only comparison as for the side buttons.
   const checks=[sdk.GetBatteryState,sdk.GetChargeState,sdk.GetPosition,sdk.GetRelocationState,
     sdk.GetError,sdk.GetCleanState_V2];
-  for(const Getter of checks){
-    signal.throwIfAborted();
-    const command=new Getter();
-    const reply=await readOnce(session,command,'q',p=>{baseline=p;});
-    before[command.name]=reply;
-    if(!reply.accepted||reply.deviceCode!==0||!reply.versionMatch)
-      return {before,attempted:false,reason:'Missing fresh matching robot response'};
+  const readAll=async()=>{
+    for(const Getter of checks){
+      signal.throwIfAborted();
+      const command=new Getter();
+      const reply=await readOnce(session,command,'q',p=>{baseline=p;});
+      before[command.name]=reply;
+      if(!reply.accepted||reply.deviceCode!==0||!reply.versionMatch)return false;
+    }
+    return true;
+  };
+  const refuse=reason=>({before,attempted:false,reason,...(returnCancelled===undefined?{}:{returnCancelled})});
+  if(!await readAll())return refuse('Missing fresh matching robot response');
+  if(permit&&before.getCleanInfo_V2.state==='goCharging'&&before.getError.faultFree&&before.getBattery.battery>=25){
+    if(!window.voice.canDispatch())return refuse('Call or video no longer fresh at dispatch');
+    returnCancelled=await cancelReturn(session,signal);
+    started=performance.now();
+    if(!await readAll())return refuse('Missing fresh matching robot response');
   }
-  if(!(before.getBattery.battery>=25)||![0,'0',false].includes(before.getChargeState.isCharging)||
-     before.getCleanInfo_V2.state!=='idle'||![null,'idle','stop'].includes(before.getCleanInfo_V2.motionState)||
+  // From its dock the robot can only go forward, and only while a person watches it
+  // through the window on the PC. Every other move needs it off the dock.
+  const dock=before.getChargeState.isCharging;
+  const docked=[1,'1',true].includes(dock);
+  const task=before.getCleanInfo_V2;
+  if(permit&&docked&&window.direction!=='forward')return refuse('On its dock the robot can only go forward');
+  if(permit&&task.state==='goCharging')return refuse('The robot is returning to its dock');
+  if(!(before.getBattery.battery>=25)||!([0,'0',false].includes(dock)||permit&&docked)||
+     task.state!=='idle'||![null,'idle','stop'].includes(task.motionState)||
      performance.now()-started>4500||!session.client?.connected)
-    return {before,attempted:false,reason:'No fresh, idle, off-dock baseline with live reports connection'};
+    return refuse(permit?'Battery under 25 percent, busy, or no quick answer and live reports':
+      'No fresh, idle, off-dock baseline with live reports connection');
   const {getError:fault,getPos:position,getRelocationState:location}=before;
   const localized=[0,false].includes(position.invalid) && location.state==='ok';
-  // Lifted with no map, the X1 can flag its pose either way. The flag matters for
-  // navigation. A person watching through the window on the PC may tap in both cases.
   const lifted=location.hasMap===false && location.state==='break' && location.method==='lift';
-  const matchesSetup=localized || lifted && (position.invalid===1 || !!window?.voice?.permit);
-  if(!fault.faultFree||!position.numericXY||!position.numericHeading||!matchesSetup||
-     Object.values(before).some(read=>read.ms>1000))
-    return {before,attempted:false,reason:'Fault, slow response or position inconsistent with this test'};
+  // A pose matters for navigation. With a person watching through the window on the PC
+  // nothing is steered by it, so it is reported and never required.
+  const matchesSetup=!!permit || position.numericXY && position.numericHeading &&
+    (localized || lifted && position.invalid===1);
+  if(!fault.faultFree)return refuse('The robot reports a fault');
+  if(!matchesSetup||Object.values(before).some(read=>read.ms>1000))
+    return refuse('Slow response or position inconsistent with this test');
   signal.throwIfAborted();
   let submission;
   if(turning){
     if(!window || Date.now()<window.created || Date.now()>=window.until)
-      return {before,attempted:false,reason:'Joystick window expired before dispatch'};
+      return refuse('Joystick window expired before dispatch');
     if(kind===supervisedCall){
       const {voice,direction}=window;
       if(!voice?.canDispatch()||voice.signal.aborted||!session.client?.connected)
-        return {before,attempted:false,reason:'Call or video no longer fresh at dispatch'};
+        return refuse('Call or video no longer fresh at dispatch');
       // Losing voice or video releases the button. Keep the report listener alive
       // independently so we can still observe the return to idle.
       const pulse=runPulse(session,AbortSignal.any([signal,voice.signal]),mark,direction,window.holdMs);
@@ -318,7 +362,7 @@ async function driveTrial(session,signal,mark,kind,window) {
       }
     }
   }
-  return {before,attempted:true,...submission,after,physicalStopConfirmed:false};
+  return {before,attempted:true,...submission,after,...(returnCancelled===undefined?{}:{returnCancelled}),physicalStopConfirmed:false};
 }
 
 export async function readDriveStatus(device,{includeWorkState=false}={}) {
@@ -418,6 +462,19 @@ export async function observeReports(device,reader,seconds,signal,compare=false,
   };
   const allowed=['CleanReport','ChargeState','Position','WorkState','BatteryInfo','RelocationState','ErrorCode'];
   let submitted=false;
+  // Under a person's permission the robot may start on its dock, or just have left it and
+  // turned back. The reads right before a tap decide that. Once the tap is out, a robot
+  // that starts any task of its own still ends it.
+  const permit=window?.voice?.permit,leaving=!!permit&&window.direction==='forward';
+  const unexpected=(name,value)=>{
+    switch(name){
+      case 'CleanReport':return value!=='idle'&&!(submitted?value==='move':permit&&['returning','paused','move'].includes(value));
+      case 'ChargeState':return value!=='idle'&&!(leaving&&value==='charging')&&!(permit&&!submitted&&value==='returning');
+      case 'BatteryInfo':return !Number.isFinite(value)||value<25;
+      case 'ErrorCode':return ![0,'0',100,'100'].includes(value);
+      case 'RelocationState':return !permit&&!['ok','break'].includes(value);
+    }
+  };
   const started=performance.now();
   let readyMs=null, timer,client;
   const {promise,resolve}=Promise.withResolvers();
@@ -428,13 +485,7 @@ export async function observeReports(device,reader,seconds,signal,compare=false,
       counts[name]=(counts[name]??0)+1;
       if(timeline.length<24)timeline.push({event:name,ms:Math.round(performance.now()-started),
         ...(['CleanReport','ChargeState','RelocationState'].includes(name)?{state:validLabel(value)}:{})});
-      if((isTap(compare)||compare===stopOnly) && (
-        (name==='CleanReport' && value!=='idle' && !(submitted&&value==='move')) ||
-        (name==='ChargeState' && value!=='idle') ||
-        (name==='BatteryInfo' && (!Number.isFinite(value)||value<25)) ||
-        (name==='ErrorCode' && ![0,'0'].includes(value)) ||
-        (name==='RelocationState' && !['ok','break'].includes(value))
-      )){
+      if((isTap(compare)||compare===stopOnly)&&unexpected(name,value)){
         closedSignal.abort();
         resolve('conflicting report');
       }

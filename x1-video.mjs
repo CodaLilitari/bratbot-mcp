@@ -11,6 +11,8 @@ const actions = Object.freeze({
 export const timing = Object.freeze({pressMs:30, repeatMs:3000, releaseMs:30});
 // PC side-button presets, in milliseconds. Both finish before the backup release.
 export const tapDurations=Object.freeze([150,300]);
+// Longer ones need the window a person opened on the PC. They get a later backup.
+export const permitDurations=Object.freeze([...tapDurations,600,1000]);
 
 export function videoAction(action) {
   if (typeof action !== 'string' || !Object.hasOwn(actions, action))

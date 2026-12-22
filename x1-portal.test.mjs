@@ -133,13 +133,14 @@ test('live call checks at dispatch and sends one bounded pulse with independent 
   }
 });
 
-test('a permit from the PC window allows a longer tap and a lifted robot, and its loss releases early',async t=>{
+test('a permit from the PC window allows longer moves and any reported location, and its loss releases early',{timeout:30000},async t=>{
   const axios=createRequire(runtime.resolve('ecovacs-deebot'))('axios').default;
   const original=axios.defaults.adapter;
   t.after(()=>{axios.defaults.adapter=original;});
   const lifted={state:'break',mode:'lift',isHasMap:0};
   for(const [name,direction,relocation,permit,holdMs] of [['long','forward',{state:'ok'},{},300],['lifted','backward',lifted,{},150],
-      ['stopped','forward',lifted,{},300],['call','forward',lifted,undefined,150],['mapped','left',{...lifted,isHasMap:1},{},150]]){
+      ['stopped','forward',lifted,{},300],['call','forward',lifted,undefined,150],['mapped','left',{...lifted,isHasMap:1},{},150],
+      ['locating','right',{state:'start'},{},600],['longest','forward',{state:'ok'},{},1000],['cut','forward',{state:'ok'},{},1000]]){
     const d=fixture(),reader=new Reader(d),loss=new AbortController(),sent=[];
     d.connect=()=>{
       d.ecovacs.client=Object.assign(new EventEmitter(),{connected:true,options:{},end(){}});
@@ -149,7 +150,7 @@ test('a permit from the PC window allows a longer tap and a lifted robot, and it
       const req=JSON.parse(config.data);
       if(req.cmdName==='move'){
         sent.push([req.payload.body.data.act,performance.now()]);
-        if(name==='stopped'&&sent.length===1)setTimeout(()=>loss.abort(),40);
+        if(['stopped','cut'].includes(name)&&sent.length===1)setTimeout(()=>loss.abort(),40);
         if(sent.length===3)setImmediate(()=>d.ecovacs.client.emit('close'));
         return {config,status:200,data:''};
       }
@@ -161,18 +162,83 @@ test('a permit from the PC window allows a longer tap and a lifted robot, and it
     const signal=AbortSignal.timeout(4000);
     const gate={signal:loss.signal,canDispatch:()=>!loss.signal.aborted,permit};
     const {delivery}=await withSignal(signal,()=>supervisedTap(Date.now()+10000,gate)(d,reader,signal,direction,holdMs));
-    if(['call','mapped'].includes(name)){
+    if(name==='call'){
       assert.deepEqual([delivery.attempted,sent],[false,[]],name);
       continue;
     }
-    assert.deepEqual(sent.map(([act])=>act),[direction,'stop','stop'],name);
+    const wire={left:'turnLeft',right:'turnRight'}[direction]??direction;
+    assert.deepEqual(sent.map(([act])=>act),[wire,'stop','stop'],name);
     const release=sent[1][1]-sent[0][1],backup=sent[2][1]-sent[0][1];
-    assert.ok(name==='stopped'?release<150:release>=holdMs-15,name+' released after '+release);
-    assert.ok(backup>=585,name+' backup after '+backup);
+    assert.ok(['stopped','cut'].includes(name)?release<150:release>=holdMs-15&&release<holdMs+150,name+' released after '+release);
+    // A long move that was cut does not wait for its full time before the backup.
+    assert.ok(name==='cut'?backup>=300&&backup<600:backup>=Math.max(600,holdMs+300)-15,name+' backup after '+backup);
   }
   const open={signal:new AbortController().signal,canDispatch:()=>true};
   assert.throws(()=>supervisedTap(Date.now()+10000,open)(fixture(),null,undefined,'forward',300),/No active drive call/);
-  assert.throws(()=>supervisedTap(Date.now()+10000,{...open,permit:{}})(fixture(),null,undefined,'forward',600),/duration/);
+  for(const ms of [450,601,1001,2000])
+    assert.throws(()=>supervisedTap(Date.now()+10000,{...open,permit:{}})(fixture(),null,undefined,'forward',ms),/duration/);
+});
+
+test('only forward leaves the dock, only with a permit, and a return home is cancelled once before a tap',{timeout:60000},async t=>{
+  const axios=createRequire(runtime.resolve('ecovacs-deebot'))('axios').default;
+  const original=axios.defaults.adapter;
+  t.after(()=>{axios.defaults.adapter=original;});
+  // name, direction, permit, what the robot is doing, expected commands
+  const go=['forward','stop','stop'];
+  for(const [name,direction,permit,robot,expected,reason] of [
+    ['leave','forward',{},{dock:1},go],
+    ['leave while it still reports charging','forward',{},{dock:1,events:[['ChargeState','charging']]},go],
+    ['turn on the dock','left',{},{dock:1},[],/only go forward/],
+    ['reverse on the dock','backward',{},{dock:1},[],/only go forward/],
+    ['call on the dock','forward',undefined,{dock:1},[],/off-dock/],
+    ['going home','forward',{},{task:'goCharging',yields:true},['clean stop',...go]],
+    ['going home, reported live','forward',{},{task:'goCharging',yields:true,events:[['CleanReport','returning'],['ChargeState','returning']]},['clean stop',...go]],
+    ['will not stop going home','left',{},{task:'goCharging'},['clean stop'],/returning to its dock/],
+    ['going home on a low battery','forward',{},{task:'goCharging',yields:true,battery:20},[],/returning to its dock/],
+    ['going home during a call','left',undefined,{task:'goCharging',yields:true},[],/idle/],
+    ['cleaning','forward',{},{task:'clean'},[],/busy/],
+    ['station at work','forward',{},{dock:1,task:'washing'},[],/busy/],
+    ['fault','forward',{},{dock:1,fault:[103]},[],/fault/],
+    ['no fault, new style','forward',{},{dock:1,fault:[100]},go],
+    ['turns back by itself','forward',{},{dock:1,after:['CleanReport','returning']},go]
+  ]){
+    const d=fixture(),reader=new Reader(d),sent=[],times=[];
+    let {task='idle'}=robot;
+    d.connect=()=>{
+      d.ecovacs.client=Object.assign(new EventEmitter(),{connected:true,options:{},end(){}});
+      queueMicrotask(()=>{d.ecovacs.emit('ready');for(const [event,value] of robot.events??[])d.ecovacs.emit(event,value);});
+    };
+    axios.defaults.adapter=async config=>{
+      const req=JSON.parse(config.data),data=req.payload?.body?.data;
+      if(req.cmdName==='move'){
+        sent.push(data.act);times.push(performance.now());
+        if(data.act==='forward')for(const [event,value] of robot.events??[])if(event==='ChargeState'&&value==='charging')d.ecovacs.emit(event,value);
+        if(data.act==='forward'&&robot.after)setTimeout(()=>d.ecovacs.emit(...robot.after),40);
+        if(sent.filter(act=>act==='stop').length===2)setImmediate(()=>d.ecovacs.client.emit('close'));
+        return {config,status:200,data:''};
+      }
+      if(req.cmdName==='clean'){
+        assert.deepEqual([req.td,Object.keys(data).sort()],['q',['act','id']]);
+        sent.push('clean '+data.act);
+        if(robot.yields)setTimeout(()=>{task='idle';},500);
+      }
+      const replies={clean:{},getBattery:{value:robot.battery??87},getChargeState:{isCharging:robot.dock??0},
+        getPos:{deebotPos:{x:0,y:0,a:0,invalid:1}},getError:{code:robot.fault??[]},
+        getRelocationState:{state:'ok',mode:'slot',isHasMap:1},getCleanInfo_V2:{state:task,cleanState:{motionState:task==='goCharging'?'working':undefined}}};
+      return {config,status:200,data:{ret:'ok',resp:{
+        header:{fwVer:'2.3.9',hwVer:'0.1.1'},body:{code:0,data:replies[req.cmdName]}}}};
+    };
+    const signal=AbortSignal.timeout(12000);
+    const gate={signal:new AbortController().signal,canDispatch:()=>true,permit};
+    const {delivery,feedback}=await withSignal(signal,()=>supervisedTap(Date.now()+20000,gate)(d,reader,signal,direction,150));
+    assert.deepEqual(sent,expected,name);
+    // A robot that starts a task of its own ends the tap early.
+    if(expected.includes('forward'))assert.equal(times[1]-times[0]<120,!!robot.after,name+' released after '+(times[1]-times[0]));
+    assert.equal(delivery.attempted,expected.includes('forward'),name);
+    assert.equal(feedback.submissionAttempted,expected.includes('forward'),name);
+    if(reason)assert.match(delivery.reason,reason,name);
+    assert.equal(delivery.returnCancelled,!expected.includes('clean stop')?undefined:robot.yields===true,name);
+  }
 });
 
 test('a one-shot turn schedules the release independently, covers late delivery, and never retries a turn', {timeout:12000},async t=>{

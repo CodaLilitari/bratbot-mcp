@@ -38,8 +38,9 @@ function Add-Item ($kind, $caption, $x, $y, $width, $height) {
 $title = Add-Item Label "$who asks to drive Bratbot" 24 18 472 34
 $title.Font = New-Object System.Drawing.Font('Segoe UI', 15, [System.Drawing.FontStyle]::Bold)
 $body = Add-Item Label ("Allow this only if you are beside the robot and can reach its AUTO button.`r`n`r`n" +
-    "Clear, level floor. No stairs, people, pets or cables nearby. Each move is one short tap. " +
-    "A stop travels through the cloud and can arrive late.") 24 62 472 168
+    "Clear, level floor. No stairs, people, pets or cables nearby. Each move lasts a second at most. " +
+    "On its dock it can only go forward, until you say it is clear. " +
+    "A stop travels through the cloud and can arrive late.") 24 62 472 184
 $allow = Add-Item Button "Allow for $minutes minutes" 24 254 300 52
 $refuse = Add-Item Button 'No' 340 254 156 52
 $halt = Add-Item Button 'STOP' 24 96 472 210

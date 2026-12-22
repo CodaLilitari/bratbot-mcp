@@ -36,6 +36,9 @@ test('read-only setup reports simultaneous battery and charging blockers without
   const blocked=await read();
   assert.deepEqual(blocked.blockers,['below_25_percent','charging']);
   assert.equal(blocked.physicalCommandSent,false);
+  // With a person's window on the PC, the dock stops being a blocker for forward only.
+  const leaving=await driveSetup(AbortSignal.timeout(2000),async()=>({poll:async()=>({...sample,battery:90})}),true);
+  assert.deepEqual([leaving.blockers,leaving.setupClear,leaving.forwardOnly],[[],true,true]);
   Object.assign(sample,{battery:25,charge:'idle'});
   assert.equal((await read()).setupClear,true);
   sample.results.GetChargeState='failed';

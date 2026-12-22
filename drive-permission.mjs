@@ -21,8 +21,12 @@ const reasons={
 // Only a person at this PC can allow driving, in a window no tool here can press.
 // It allows a limited number of short taps for a limited time. It reports several
 // times a second while it is open. A tap needs a recent report, and silence ends it.
-export function drivePermission({show=openWindow,minutes=10,moves=30,freshMs=700,silentMs=2500,pauseMs=30000}={}){
+// Each permission starts with short taps. Longer ones work once one has been answered.
+export function drivePermission({show=openWindow,minutes=10,moves=30,shortMs=300,freshMs=700,silentMs=2500,pauseMs=30000}={}){
   let view=null,ended=null,endedAt=-Infinity;
+  // The charging contacts let go long before the robot is out of its station, so the
+  // robot cannot tell when turning is safe. The person can.
+  let leaving=false;
   function end(v,reason){
     if(v.over)return;
     v.over=true;
@@ -37,7 +41,7 @@ export function drivePermission({show=openWindow,minutes=10,moves=30,freshMs=700
     setTimeout(()=>v.child.kill(),2000).unref();
   }
   function open(who){
-    const v={allowed:false,over:false,beat:-Infinity,left:moves,stop:new AbortController(),answer:Promise.withResolvers()};
+    const v={allowed:false,over:false,proven:false,beat:-Infinity,left:moves,stop:new AbortController(),answer:Promise.withResolvers()};
     try{v.child=show();}catch{throw new SafeFailure(reasons.unavailable);}
     view=v;ended=null;
     const listen=()=>{clearTimeout(v.quiet);v.quiet=setTimeout(()=>end(v,'silent'),silentMs);};
@@ -69,7 +73,8 @@ export function drivePermission({show=openWindow,minutes=10,moves=30,freshMs=700
   function status(){
     if(!view)return {state:ended??'not_asked',...(ended?{detail:reasons[ended]}:{})};
     if(!view.allowed)return {state:'waiting',detail:'The question is open on the PC. Call again to keep waiting.'};
-    return {state:'allowed',secondsLeft:Math.max(0,Math.round((view.until-performance.now())/1000)),movesLeft:view.left};
+    return {state:'allowed',secondsLeft:Math.max(0,Math.round((view.until-performance.now())/1000)),movesLeft:view.left,
+      ...(leaving?{forwardOnly:true}:{}),longerMoves:view.proven};
   }
   return {
     status,
@@ -86,18 +91,25 @@ export function drivePermission({show=openWindow,minutes=10,moves=30,freshMs=700
       return status();
     },
     // One permit is one tap. It stops being valid the moment the window does.
-    take(){
+    take({direction,holdMs=0,clear=false}={}){
       const v=view;
       if(!v?.allowed)throw new SafeFailure(v||!ended?'Driving is not allowed yet. Use bratbot_ask_to_drive.':reasons[ended]);
       if(v.left<1)throw new SafeFailure('No moves left. Ask again to continue.');
+      if(leaving&&!clear&&direction!=='forward')
+        throw new SafeFailure('Still leaving the dock, so only forward works. Ask the person whether the robot is clear of it.');
+      if(holdMs>shortMs&&!v.proven)throw new SafeFailure('Make one short move first. Longer ones work after the robot answers it.');
+      if(clear)leaving=false;
       v.left--;
       return {signal:v.stop.signal,live:()=>!v.over&&performance.now()-v.beat<freshMs,
         // A move that was never sent does not count. An uncertain stop ends the permission.
-        settle({attempted,confirmed,last}){
+        settle({attempted,confirmed,last,docked=false}){
           if(attempted===false)v.left++;
+          else if(docked)leaving=true;
           if(v.over)return;
           if(attempted!==false&&!confirmed)return end(v,'unconfirmed');
-          v.child.stdin.write(JSON.stringify({left:v.left,last})+'\n');
+          if(attempted)v.proven=true;
+          if(attempted!==false)v.last=last;
+          v.child.stdin.write(JSON.stringify({left:v.left,last:v.last??''})+'\n');
         }};
     },
     close(){if(view)end(view,'disconnected');}

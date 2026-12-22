@@ -124,6 +124,71 @@ test('moves are counted, unsent ones come back, and an uncertain stop ends the p
   assert.equal(last.signal.aborted,true);
 });
 
+test('a robot that left its dock only goes forward until the person says it is clear, even in a new window',async t=>{
+  const pc=desk();
+  const permission=drivePermission({show:pc.show,pauseMs:0});
+  t.after(()=>permission.close());
+  const open=async()=>{
+    const asking=permission.ask('Red',signal(),5000);
+    await wait(120);
+    pc.press('allow');
+    assert.equal((await asking).state,'allowed');
+  };
+  await open();
+  const answered={attempted:true,confirmed:true,last:'forward'};
+  // A refusal on the dock moved nothing, so nothing changes.
+  permission.take({direction:'forward'}).settle({attempted:false,confirmed:false,last:'forward',docked:true});
+  assert.equal(permission.status().forwardOnly,undefined);
+  permission.take({direction:'forward'}).settle({...answered,docked:true});
+  assert.equal(permission.status().forwardOnly,true);
+  for(const direction of ['left','right','backward'])
+    assert.throws(()=>permission.take({direction}),/clear of it/);
+  assert.equal(permission.status().movesLeft,29);
+  // The charging contacts let go after the first tap. It is still inside its station.
+  permission.take({direction:'forward'}).settle(answered);
+  assert.throws(()=>permission.take({direction:'left'}),/clear of it/);
+  pc.press('stop');
+  await wait(100);
+  await open();
+  assert.throws(()=>permission.take({direction:'left'}),/clear of it/);
+  permission.take({direction:'left',clear:true}).settle({...answered,last:'left'});
+  assert.equal(permission.status().forwardOnly,undefined);
+  permission.take({direction:'backward'}).settle({...answered,docked:true});
+  assert.throws(()=>permission.take({direction:'right'}),/clear of it/);
+});
+
+test('longer moves need one answered short move under the same permission',async t=>{
+  const {pc,permission}=await allowed(t,{pauseMs:0});
+  for(const holdMs of [600,1000])assert.throws(()=>permission.take({direction:'forward',holdMs}),/one short move first/);
+  permission.take({direction:'forward',holdMs:300}).settle({attempted:false,confirmed:false,last:'forward'});
+  assert.throws(()=>permission.take({direction:'forward',holdMs:600}),/one short move first/);
+  assert.equal(permission.status().longerMoves,false);
+  permission.take({direction:'forward',holdMs:300}).settle({attempted:true,confirmed:true,last:'forward'});
+  assert.equal(permission.take({direction:'forward',holdMs:1000}).live(),true);
+  assert.deepEqual([permission.status().longerMoves,permission.status().movesLeft],[true,28]);
+  pc.press('stop');
+  await wait(100);
+  const again=permission.ask('Red',signal(),5000);
+  await wait(120);
+  pc.press('allow');
+  await again;
+  assert.throws(()=>permission.take({direction:'forward',holdMs:600}),/one short move first/);
+});
+
+test('a docked tap reports what the robot did and passes the dock on to the permission',async t=>{
+  const {permission}=await allowed(t);
+  const reply=await permittedTap('forward',150,{permit:permission.take({direction:'forward'}),fresh:()=>true,signal:signal(),
+    trial:async(until,direction,holdMs,gate)=>{gate.onDispatch();return {
+      outcome:'complete',timeline:[{event:'forward submitted',ms:1},{event:'ChargeState',ms:9,state:'idle'},{event:'CleanReport',ms:20,state:'move'},{event:'CleanReport',ms:4000,state:'returning'}],
+      feedback:{submissionAttempted:true,manualModeReported:true,idleReportAfterManualMs:null,idleXYDeltaNative:41.6,idleHeadingDeltaNative:0,bothPositionsValid:true},
+      delivery:{attempted:true,stops:[{http:200},{http:200}],after:[{state:'move'}],before:{getBattery:{battery:100},getChargeState:{isCharging:1},
+        getCleanInfo_V2:{state:'idle'},getRelocationState:{state:'ok',method:'slot'},getError:{faultFree:true,faultCodes:[]}}}};}});
+  assert.deepEqual([reply.state,reply.docked,reply.taskBefore,reply.taskAfter,reply.chargeReport],['submitted',true,'idle','returning','idle']);
+  assert.deepEqual([reply.blockers,reply.location,reply.poseChange],[[],['ok','slot'],{distance:42,heading:0,valid:true}]);
+  assert.equal(reply.faultCodes,undefined);
+  assert.equal(permission.status().forwardOnly,true);
+});
+
 test('a stale picture, a closed window or a second use never reaches the controller',async t=>{
   const {permission}=await allowed(t);
   let calls=0;
@@ -196,7 +261,7 @@ test('driving is opt-in, needs recent frames and cannot start by itself',async t
     const reply=await call('bratbot_drive',{direction:'forward'});
     assert.equal(reply.isError,true);
     assert.match(reply.content[0].text,/Live View first/);
-    for(const args of [{direction:'up'},{direction:'left',holdMs:600},{direction:'left',supervised:true},{}])
+    for(const args of [{direction:'up'},{direction:'left',holdMs:450},{direction:'left',supervised:true},{}])
       assert.equal((await call('bratbot_drive',args)).isError,true);
     assert.equal((await call('bratbot_ask_to_drive',{name:'<b>Red</b>'})).isError,true);
   }

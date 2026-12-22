@@ -9,7 +9,7 @@ import { runtime } from './runtime.mjs';
 import { Telemetry } from './telemetry.mjs';
 import { ownerLogin } from './owner-login.mjs';
 import { controlWindow } from './control-window.mjs';
-import { tapDurations } from './x1-video.mjs';
+import { permitDurations,tapDurations } from './x1-video.mjs';
 
 const READS = Object.freeze(['GetBatteryState','GetChargeState','GetCleanState','GetPosition']);
 const WIRE_READS = new Set(['getBattery','getChargeState','getCleanInfo','getCleanInfo_V2','getPos']);
@@ -236,7 +236,7 @@ export async function supervisedTrial(expiresAt,direction,holdMs,voice=null) {
        !(voice.signal instanceof AbortSignal)||!voice.canDispatch())
       throw new SafeFailure(permit?'No open window on the PC.':'No active drive call.');
   }else if(!['left','right'].includes(direction))throw new SafeFailure('Expected left or right.');
-  if(holdMs!==undefined&&!tapDurations.includes(holdMs))throw new SafeFailure('Unknown tap duration.');
+  if(holdMs!==undefined&&!(permit?permitDurations:tapDurations).includes(holdMs))throw new SafeFailure('Unknown tap duration.');
   const {supervisedTap}=await import('./x1-portal.mjs');
   const timeLeft=expiresAt-Date.now();
   if(!Number.isSafeInteger(expiresAt)||timeLeft<5000||timeLeft>60000||!claimTap(permit))

@@ -56,16 +56,18 @@ Driving is off until you add it. It has been tested offline with a pretend windo
 
 1. Run `Read Bratbot.cmd` once and choose to remember the ECOVACS sign-in. Steering uses it. Some PCs also need the [report certificate](WINDOWS.md#physical-controls).
 2. Quit Claude, run `node .\claude-config.mjs install --drive` and open Claude again. A later `install` without `--drive` turns driving off.
-3. Lift the robot off its dock onto clear, level floor, away from stairs, people, pets and cables. Stay beside it with its AUTO button in reach.
+3. Clear the floor in front of the robot. It should be level and away from stairs, people, pets and cables. Stay beside it with its AUTO button in reach. It can start on its dock.
 4. Ask Claude to start the camera, look, and then ask to drive. A window on the PC shows who is asking. Press **Allow** only if you are beside the robot.
-5. Press **STOP** whenever you want. Closing the window does the same, and so does any key while the window has focus.
+5. From the dock it can only go forward, in short moves. Tell Claude when it is clear of the station. Turning and backing up stay off until then.
+6. Press **STOP** whenever you want. Closing the window does the same, and so does any key while the window has focus.
 
 | Limit | Value |
 | --- | --- |
 | One permission | Ten minutes and 30 moves |
-| One move | One button press of 150 or 300 ms. The distance is not calibrated. |
-| Before each move | A picture under a second old, an open window, at least 25% battery, off the dock, idle and no fault |
-| After each move | A release at the requested time and a second one at 600 ms |
+| One move | One button press of 150 or 300 ms. Presses of 600 and 1,000 ms work after the robot has answered a shorter one. The distance is not calibrated. |
+| Before each move | A picture under a second old, an open window, at least 25% battery, idle and no fault. On the dock, forward only. |
+| Going home by itself | If the robot starts back to its station, the next move cancels that once, then goes ahead. Not below 25% battery. |
+| After each move | A release at the requested time and a second one at 600 ms, or 300 ms after a longer one |
 | The permission ends | STOP, the time limit, a disconnect, a window that stops responding, or a release the cloud did not answer |
 
 No Bratbot tool can press **Allow**. Do not let an assistant that controls this PC’s screen press it either. Allow one host at a time. The Store app can [redirect files that its tools create](https://github.com/TGoodhew/GPIB-MCP/issues/175), so the lock against overlapping taps may not be shared with another host.
@@ -85,7 +87,7 @@ Remembered access lets the camera start with nobody at the PC. Any chat that can
 | `STOP_UNCONFIRMED` | End Live View in Home Assistant, then disconnect again. The server clears the warning only when Home Assistant reports that the view has ended. |
 | `recognition: unavailable` | Run `Setup-Speech.ps1`. |
 | One operation already in progress | Wait for the named call, or disconnect to end it. |
-| Driving is declined | Read the reason. `charging` means the robot is still on its dock. `bratbot_drive_setup` checks battery, dock and task without moving. |
+| Driving is declined | Read the reason. `bratbot_drive_setup` checks battery, dock and task without moving. `forwardOnly` means the robot is on its dock. |
 | No Bratbot tools | Run `node .\claude-config.mjs`. It should list Bratbot beside your other local tools. Then quit and reopen Claude. |
 
 Other hosts can use the same options. See the [example configuration](codex.example.toml).
