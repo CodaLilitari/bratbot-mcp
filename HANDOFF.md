@@ -16,7 +16,9 @@ The `claude-drive` branch adds driving on top of it. **Driving has not moved the
 
 Checked offline: every way the permission can end, a STOP during a tap, one permit used twice, a stale picture, and the whole path over real stdio with a pretend Home Assistant, window and robot. In that run a STOP during a 300 ms tap sent the release after 91 ms and the backup at 600 ms.
 
-The window script also ran in PowerShell 7 with stand-in form parts and the real `drive-permission.mjs`. It ignored a press in the first 1.2 seconds. Allow, No, Escape, a key while driving, STOP, a freeze and the end of the session each did what they should. Its text fits at 100% scale, measured with a font of the same width. **Not checked:** the window on a real Windows screen, and any movement.
+The window script also ran in PowerShell 7 with stand-in form parts and the real `drive-permission.mjs`. It ignored a press in the first 1.2 seconds. Allow, No, Escape, a key while driving, STOP, a freeze and the end of the session each did what they should. Its text fits at 100% scale, measured with a font of the same width.
+
+On a Windows 11 PC the driving tests pass and the real window opened in front with nothing connected. Its text and both buttons fit on a scaled 4K screen, the buttons came on after a moment, and it closed with its parent. **Not checked:** a person pressing **Allow** and **STOP** in it, and any movement.
 
 ## What changed
 
@@ -51,10 +53,11 @@ A listen reply still puts a requested WAV after the text and images. A transcrib
 
 ## Next session on the PC
 
-1. Listen for one reply that uses a name, and see whether the transcript gets it.
-2. Interrupt one start with a disconnect, then confirm in Home Assistant that the view has ended.
-3. Restart Home Assistant once and check that the saved viewer access still opens the view.
-4. On another PC, run `setup.ps1` and follow [Use Bratbot from Claude](CLAUDE-DESKTOP.md). An earlier prototype’s saved viewer access is separate.
+1. First drive, on `claude-drive`: off the dock on clear, level floor with a person beside the robot. One 150 ms tap, then **STOP** during a 300 ms tap. Write down which way it moved, how far, and how late the stop was.
+2. Listen for one reply that uses a name, and see whether the transcript gets it.
+3. Interrupt one start with a disconnect, then confirm in Home Assistant that the view has ended.
+4. Restart Home Assistant once and check that the saved viewer access still opens the view.
+5. On another PC, run `setup.ps1` and follow [Use Bratbot from Claude](CLAUDE-DESKTOP.md). An earlier prototype’s saved viewer access is separate.
 
 ## Open decisions
 
