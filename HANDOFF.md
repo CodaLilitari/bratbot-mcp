@@ -14,7 +14,9 @@ The `claude-drive` branch adds driving on top of it. **Driving has not moved the
 | `stock.mjs`, `x1-portal.mjs` | One permit runs one tap. Only a permit allows 300 ms in all four directions, or a tap when a lifted robot with no map reports its pose as valid. The older modes keep their limits. |
 | `claude-config.mjs install --drive` | Adds the option to the Claude entry. A plain `install` removes it. |
 
-Checked offline: every way the permission can end, a STOP during a tap, one permit used twice, a stale picture, and the whole path over real stdio with a pretend Home Assistant, window and robot. In that run a STOP during a 300 ms tap sent the release after 91 ms and the backup at 600 ms. **Not checked:** the window on a real screen, and any movement.
+Checked offline: every way the permission can end, a STOP during a tap, one permit used twice, a stale picture, and the whole path over real stdio with a pretend Home Assistant, window and robot. In that run a STOP during a 300 ms tap sent the release after 91 ms and the backup at 600 ms.
+
+The window script also ran in PowerShell 7 with stand-in form parts and the real `drive-permission.mjs`. It ignored a press in the first 1.2 seconds. Allow, No, Escape, a key while driving, STOP, a freeze and the end of the session each did what they should. Its text fits at 100% scale, measured with a font of the same width. **Not checked:** the window on a real Windows screen, and any movement.
 
 ## What changed
 
