@@ -2,6 +2,8 @@
 
 Add this server to Claude Desktop on the PC that runs Home Assistant. Claude can then start the robot’s camera, look at a frame, say a line through the speaker and read a transcript of a short reply. The entry cannot move the robot unless you [add driving](#let-claude-drive).
 
+Chats on claude.ai cannot see local tools. For those, [share Bratbot through Tailscale](CLAUDE-WEB.md). On Windows, ordinary chats in the desktop app [may not see them either](https://github.com/anthropics/claude-code/issues/116047).
+
 This has worked once with the robot, asked from a phone chat linked to the PC. The [field notes](FIELD-NOTES.md#a-first-session-from-claude) say what was and was not checked.
 
 ## Prepare the PC once

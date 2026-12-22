@@ -26,6 +26,21 @@ On a Windows 11 PC the driving tests pass and the real window opened in front wi
 
 **Not checked with the robot:** **STOP** in the window, and how far a press moves it on open floor.
 
+## Claude on the web, on `claude-drive`
+
+[The guide](CLAUDE-WEB.md) covers setup and who can get in. It has not been used through Tailscale or from Claude yet.
+
+| Part | What it does |
+| --- | --- |
+| `remote.mjs` | Serves the same tools over HTTP on `127.0.0.1:18787` and starts `tailscale funnel` in the foreground, so the public address ends with it. Shares one `--conversation` process, because the view and the driving permission live there. `--check` only reads. |
+| `remote-pairing.mjs` | The OAuth side of the MCP library: an eight-digit code from the PC, rotating tokens, fingerprints on disk. Registering and opening the page store nothing. |
+| `remote-window.ps1` | Address, code, last use, **Unpair**, **Turn off**. Never contacts the robot. |
+| `native/fit.mjs`, `native/fit.py` | Make pictures smaller when an answer is over 140,000 characters. |
+
+Checked offline: strangers, guessing, forged and old pages, token theft from another address, expiry, a restart, a lost Tailscale process and the first-use page. 30 deliberate breaks of these rules each made a test fail. The window script ran in PowerShell 7 with stand-in form parts. The real server ran behind it with a pretend Home Assistant, window and robot, one new connection per call. Dropping the connection 150 ms into a one-second press released it at 223 ms.
+
+Tailscale’s own source shows that it refuses a port that is already in use, drops a foreground entry when its process ends, and replaces any forwarded address a visitor sends.
+
 ## What changed
 
 | Before | Now | Where |
@@ -47,7 +62,7 @@ A listen reply still puts a requested WAV after the text and images. A transcrib
 ## What was checked
 
 - The first three problems were reproduced on `ede193b` through real stdio, using a loopback stand-in for Home Assistant. They no longer occur on this branch.
-- 146 Node tests on Linux for `claude-host`, 158 with driving. None fail. 10 and 12 are skipped because they need Windows or the optional installs.
+- 146 Node tests on Linux for `claude-host`, 187 on `claude-drive`. None fail. 10 and 13 are skipped because they need Windows or the optional installs.
 - `setup.ps1` on Windows 11 with Node 24. 134 of 143 passed, none failed and 9 optional tests were skipped. That run was three tests older.
 - Breaking each new behavior in a copy made a test fail, 19 of 19.
 - A supervised turn still finishes its releases after the client disconnects. This used a stand-in for the turn.
@@ -59,11 +74,12 @@ A listen reply still puts a requested WAV after the text and images. A transcrib
 
 ## Next session on the PC
 
-1. Press **STOP** during a longer press and during a trip home. Write down how late it lands each time.
-2. Listen for one reply that uses a name, and see whether the transcript gets it.
-3. Interrupt one start with a disconnect, then confirm in Home Assistant that the view has ended.
-4. Restart Home Assistant once and check that the saved viewer access still opens the view.
-5. On another PC, run `setup.ps1` and follow [Use Bratbot from Claude](CLAUDE-DESKTOP.md). An earlier prototype’s saved viewer access is separate.
+1. Run `node .\remote.mjs --check`, then follow [Use Bratbot from Claude on the web](CLAUDE-WEB.md) once with someone beside the robot.
+2. Press **STOP** during a longer press and during a trip home. Write down how late it lands each time.
+3. Listen for one reply that uses a name, and see whether the transcript gets it.
+4. Interrupt one start with a disconnect, then confirm in Home Assistant that the view has ended.
+5. Restart Home Assistant once and check that the saved viewer access still opens the view.
+6. On another PC, run `setup.ps1` and follow [Use Bratbot from Claude](CLAUDE-DESKTOP.md). An earlier prototype’s saved viewer access is separate.
 
 ## Open decisions
 

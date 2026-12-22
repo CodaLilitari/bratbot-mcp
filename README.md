@@ -7,6 +7,7 @@ This is an unofficial, experimental project for owners. The live paths use ECOVA
 ## New on main · 21 December 2026
 
 - **Use it from Claude.** [Add the server to Claude Desktop](CLAUDE-DESKTOP.md) with one command. It never waits on a browser page and returns replies as text. It cannot move the robot unless you [add driving](CLAUDE-DESKTOP.md#let-claude-drive), and then a person allows each session in a window on the PC.
+- **Use it from a chat on the web or a phone.** [Share it through Tailscale](CLAUDE-WEB.md) while a window on the PC is open. It has run with a pretend robot only.
 - **End a session at any time.** `bratbot_disconnect` now works while another call is running. It can also clear an unconfirmed Stop once Home Assistant reports that the view has ended.
 - **Review a reply in context.** Start a conversation with [ten seconds of optional memory](REVIEW.md). Ask for the original sound and a few frames in one turn, or compare two images locally with OpenCV.
 - **Reuse browser consent.** [Remember the Home Assistant viewer](VIEWER-LOGIN.md) under your Windows account. The default is still temporary. The ECOVACS account login remains separate.
