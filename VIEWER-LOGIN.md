@@ -12,6 +12,8 @@ From the project folder, run the following command and complete the local browse
 node .\viewer-login.mjs remember
 ```
 
+The page opens in the default browser. To use another one on the same PC, add `--print` and open the address it shows. That address works once, for six minutes.
+
 The viewer checks that the four enabled Live View entities share one device and integration entry, then reads the status sensor before saving a new grant. The command leaves the camera and robot controls alone. A result of `remembered` means enrollment succeeded. A result of `refreshed` means the viewer reused an existing grant.
 
 An MCP host with nobody at the PC needs this. Start its server with `--saved-only` and a missing grant is reported at once instead of opening a browser page. See [Use Bratbot from Claude](CLAUDE-DESKTOP.md).

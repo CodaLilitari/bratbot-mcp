@@ -22,12 +22,13 @@ A listen reply still puts a requested WAV after the text and images. A transcrib
 ## What was checked
 
 - The first three problems were reproduced on `ede193b` through real stdio, using a loopback stand-in for Home Assistant. They no longer occur on this branch.
-- 143 Node tests on Linux. 133 pass and none fail. 10 are skipped because they need Windows or the optional installs.
+- 144 Node tests on Linux. 134 pass and none fail. 10 are skipped because they need Windows or the optional installs.
+- `setup.ps1` on Windows 11 with Node 24. 134 of 143 passed, none failed and 9 optional tests were skipped. That run was one test older.
 - Breaking each new behavior in a copy made a test fail, 19 of 19.
 - A supervised turn still finishes its releases after the client disconnects. This used a stand-in for the turn.
 - The Python voice tests pass, including the generator against Live View 0.8.4. The voice extension itself is unchanged.
 - The Red preset ran through `voice.py` on Linux with the pinned model. A local recognizer got all eight test lines right. It is as loud as Coda at the same gain.
-- **Not checked:** Windows, a real Home Assistant, the robot or Claude Desktop.
+- **Not checked:** the robot or Claude Desktop.
 
 ## Next session on the PC
 

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {origin as HA,sensor} from './native/registry.mjs';
 import {viewerGrants,postForm} from './native/viewer-login.mjs';
-import {viewerLogin} from './native/ha-viewer.mjs';
+import {grantsUsing,viewerLogin} from './native/ha-viewer.mjs';
 
 const signal=new AbortController().signal;
 const client_id='http://127.0.0.1:42359/';
@@ -28,6 +28,18 @@ function fixture(){
   f.fresh=()=>viewerGrants(async()=>{f.opens++;return {...demo}},{store,post,verify});
   return f;
 }
+test('a printed sign-in address stays on this PC and ignores a forged reply',async()=>{
+  const stop=new AbortController(),shown=Promise.withResolvers();
+  const pending=grantsUsing(shown.resolve,{store:async()=>null}).obtain(stop.signal,'remember');
+  const page=new URL(await shown.promise),back=new URL(page.searchParams.get('redirect_uri'));
+  assert.equal(page.origin+page.pathname,'http://127.0.0.1:18123/auth/authorize');
+  assert.equal(page.searchParams.get('code_challenge_method'),'S256');
+  assert.equal(back.hostname,'127.0.0.1');
+  assert.equal((await fetch(back+'?code=x&state=forged')).status,404);
+  stop.abort();
+  await assert.rejects(pending,{code:'SIGN_IN'});
+});
+
 test('only explicit enrollment persists and a new viewer reuses the exact initial client ID',async()=>{
   const f=fixture(),a=f.fresh();
   await assert.rejects(a.obtain(signal,'check'),{code:'NO_GRANT'});

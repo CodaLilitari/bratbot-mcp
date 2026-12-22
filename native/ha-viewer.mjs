@@ -77,7 +77,11 @@ export async function localService(signal){
 
 // HA's regular IndieAuth authorization-code flow with PKCE. The browser
 // handles user consent. No tokens in argv, camera URLs or logs.
-async function browserApproval(signal){
+// Open only the fixed local authorization page via ShellExecute.
+const defaultBrowser=url=>exec(exe('WindowsPowerShell\\v1.0\\powershell.exe'),['-NoProfile','-NonInteractive','-Command',
+  'Start-Process -FilePath $env:BRATBOT_CONSENT_URL -ErrorAction Stop'],
+  {timeout:12000,windowsHide:true,env:{...process.env,BRATBOT_CONSENT_URL:url}});
+async function browserApproval(signal,open=defaultBrowser){
   const state=randomBytes(32).toString('base64url'),verifier=randomBytes(48).toString('base64url');
   const challenge=createHash('sha256').update(verifier).digest('base64url');
   const server=createServer({maxHeaderSize:8192,requestTimeout:5000});
@@ -104,11 +108,7 @@ async function browserApproval(signal){
         }catch{res.writeHead(400).end();}
       });
       signal.addEventListener('abort',()=>reject(failure('SIGN_IN')),{once:true});
-      // Open only the fixed local authorization page via ShellExecute.
-      exec(exe('WindowsPowerShell\\v1.0\\powershell.exe'),['-NoProfile','-NonInteractive','-Command',
-        'Start-Process -FilePath $env:BRATBOT_CONSENT_URL -ErrorAction Stop'],
-        {timeout:12000,windowsHide:true,env:{...process.env,BRATBOT_CONSENT_URL:url}})
-        .catch(()=>reject(failure('SIGN_IN')));
+      Promise.resolve(url).then(open).catch(()=>reject(failure('SIGN_IN')));
     });
     const code=await flow;
     const result=await (await postForm('/auth/token',{grant_type:'authorization_code',code,
@@ -117,7 +117,9 @@ async function browserApproval(signal){
   }finally{server.close();server.closeAllConnections();}
 }
 
-const grants=viewerGrants(browserApproval);
+const grants=viewerGrants(signal=>browserApproval(signal));
+// For a browser other than the default one. The caller shows the one-time address.
+export const grantsUsing=(open,options)=>viewerGrants(signal=>browserApproval(signal,open),options);
 async function getViewer(access,path,signal){
   if(!['/api/states/'+linkedSensor,'/api/states/'+startButton,'/api/camera_proxy_stream/'+linkedCamera].includes(path))throw failure('NOT_LINKED');
   const response=await fetch(HA+path,{headers:{Authorization:'Bearer '+access},
