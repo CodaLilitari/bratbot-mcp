@@ -245,7 +245,7 @@ async function runPulse(session,signal,mark,direction,holdMs) {
 }
 
 // A robot that loses its charging contacts can start back to its station by itself.
-// Under a person's permission, end that task before a tap. One send, no retry.
+// Under a person's permission, end that task. One send, no retry.
 async function cancelReturn(session,signal) {
   const command=new sdk.Stop();
   const params=sdk.getRequestObject(session,command);
@@ -264,8 +264,8 @@ async function cancelReturn(session,signal) {
 async function driveTrial(session,signal,mark,kind,window) {
   const before={};
   const permit=window?.voice?.permit;
-  let started=performance.now(),returnCancelled;
-  let baseline;
+  const started=performance.now();
+  let baseline,returnCancelled;
   const turning=isTap(kind);
   // Use the same baseline for the stop-only comparison as for the side buttons.
   const checks=[sdk.GetBatteryState,sdk.GetChargeState,sdk.GetPosition,sdk.GetRelocationState,
@@ -284,9 +284,10 @@ async function driveTrial(session,signal,mark,kind,window) {
   if(!await readAll())return refuse('Missing fresh matching robot response');
   if(permit&&before.getCleanInfo_V2.state==='goCharging'&&before.getError.faultFree&&before.getBattery.battery>=25){
     if(!window.voice.canDispatch())return refuse('Call or video no longer fresh at dispatch');
+    // It turned to go home, so the picture this move was based on is out of date.
     returnCancelled=await cancelReturn(session,signal);
-    started=performance.now();
-    if(!await readAll())return refuse('Missing fresh matching robot response');
+    return refuse(returnCancelled?'The robot had started home and may have turned. That is cancelled. Look again before the next move':
+      'The robot is returning to its dock and did not stop');
   }
   // From its dock the robot can only go forward, and only while a person watches it
   // through the window on the PC. Every other move needs it off the dock.
@@ -363,6 +364,62 @@ async function driveTrial(session,signal,mark,kind,window) {
     }
   }
   return {before,attempted:true,...submission,after,...(returnCancelled===undefined?{}:{returnCancelled}),physicalStopConfirmed:false};
+}
+
+// Send the robot back to its station. It drives itself, as it does from the app. A
+// person's window on the PC must be open, and STOP there ends the trip, even after this
+// has returned. One request, no retry. Reaching the charging contacts is the only success.
+export async function returnHome(device,{canGo,onStop,signal,watchMs=100000,pollMs=2000}) {
+  loadClient();
+  const session=validate(device);
+  const read=async Getters=>{
+    const seen={};
+    for(const Getter of Getters){
+      signal.throwIfAborted();
+      const command=new Getter(),reply=await readOnce(session,command);
+      if(!reply.accepted||reply.deviceCode!==0||!reply.versionMatch)return null;
+      seen[command.name]=reply;
+    }
+    return seen;
+  };
+  const docked=seen=>[1,'1',true].includes(seen.getChargeState.isCharging);
+  const first=await read([sdk.GetBatteryState,sdk.GetChargeState,sdk.GetError,sdk.GetCleanState_V2]);
+  const report=(state,more={})=>({state,requested:false,batteryPercent:first?.getBattery.battery??null,...more});
+  if(!first)return report('declined',{reason:'Missing fresh matching robot response'});
+  if(docked(first))return report('docked');
+  const task=first.getCleanInfo_V2.state;
+  if(!first.getError.faultFree)return report('declined',{reason:'The robot reports a fault',faultCodes:first.getError.faultCodes});
+  if(!['idle','goCharging'].includes(task))return report('declined',{reason:'The robot is busy with a task'});
+  if(!canGo())return report('declined',{reason:'No open window on the PC'});
+  const requested=task==='idle',began=performance.now();
+  const after=(state,more={})=>report(state,{requested,seconds:Math.round((performance.now()-began)/1000),...more});
+  const {promise:stopped,resolve:stop}=Promise.withResolvers();
+  let ending=null;
+  onStop(()=>{
+    ending??=withSignal(AbortSignal.timeout(9000),()=>cancelReturn(session,AbortSignal.timeout(8000))).catch(()=>false);
+    stop();
+    return ending;
+  });
+  if(requested){
+    const command=new sdk.Charge();
+    const params=sdk.getRequestObject(session,command);
+    const {act,id,...extra}=params.payload?.body?.data??{};
+    if(params.cmdName!=='charge'||params.td!=='q'||act!=='go'||Object.keys(extra).length)
+      throw new SafeFailure('Unexpected return request.');
+    await postOnce(session,command,params);
+  }
+  let resting=0;
+  while(performance.now()-began<watchMs){
+    await Promise.race([wait(pollMs,null,{signal}),stopped]);
+    if(ending)return after('stopped',{stopConfirmed:await ending});
+    const now=await read([sdk.GetChargeState,sdk.GetCleanState_V2]);
+    if(!now)continue;
+    if(docked(now))return after('docked');
+    // Give the request a moment to turn into a task before calling it a refusal.
+    resting=now.getCleanInfo_V2.state==='idle'?resting+1:0;
+    if(resting>=4)return after('not_docked',{reason:'The robot stopped before it reached its charging contacts'});
+  }
+  return after('returning');
 }
 
 export async function readDriveStatus(device,{includeWorkState=false}={}) {

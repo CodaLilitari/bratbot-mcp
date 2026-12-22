@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {runtime} from './runtime.mjs';
 import {EventEmitter} from 'node:events';
 import {loadClient,httpPolicy,withSignal,Reader} from './stock.mjs';
-import {buttonFeedback,checkBatteryDelivery,observeReports,verifyReportBroker,readDriveStatus,observeDriveStop,supervisedTap,idleComparison} from './x1-portal.mjs';
+import {buttonFeedback,checkBatteryDelivery,observeReports,verifyReportBroker,readDriveStatus,observeDriveStop,supervisedTap,idleComparison,returnHome} from './x1-portal.mjs';
 import {setTimeout as wait} from 'node:timers/promises';
 import {readVideoSettings,readSpeakerLevel,setSpeakerLevel} from './x1-portal.mjs';
 
@@ -179,7 +179,7 @@ test('a permit from the PC window allows longer moves and any reported location,
     assert.throws(()=>supervisedTap(Date.now()+10000,{...open,permit:{}})(fixture(),null,undefined,'forward',ms),/duration/);
 });
 
-test('only forward leaves the dock, only with a permit, and a return home is cancelled once before a tap',{timeout:60000},async t=>{
+test('only forward leaves the dock, only with a permit, and a return home is cancelled without a tap',{timeout:60000},async t=>{
   const axios=createRequire(runtime.resolve('ecovacs-deebot'))('axios').default;
   const original=axios.defaults.adapter;
   t.after(()=>{axios.defaults.adapter=original;});
@@ -191,8 +191,8 @@ test('only forward leaves the dock, only with a permit, and a return home is can
     ['turn on the dock','left',{},{dock:1},[],/only go forward/],
     ['reverse on the dock','backward',{},{dock:1},[],/only go forward/],
     ['call on the dock','forward',undefined,{dock:1},[],/off-dock/],
-    ['going home','forward',{},{task:'goCharging',yields:true},['clean stop',...go]],
-    ['going home, reported live','forward',{},{task:'goCharging',yields:true,events:[['CleanReport','returning'],['ChargeState','returning']]},['clean stop',...go]],
+    ['going home','forward',{},{task:'goCharging',yields:true},['clean stop'],/Look again/],
+    ['going home, reported live','forward',{},{task:'goCharging',yields:true,events:[['CleanReport','returning'],['ChargeState','returning']]},['clean stop'],/Look again/],
     ['will not stop going home','left',{},{task:'goCharging'},['clean stop'],/returning to its dock/],
     ['going home on a low battery','forward',{},{task:'goCharging',yields:true,battery:20},[],/returning to its dock/],
     ['going home during a call','left',undefined,{task:'goCharging',yields:true},[],/idle/],
@@ -496,6 +496,56 @@ test('replay a synthetic mode and invalid heading through the controller without
   assert.equal(trial.clean,'idle');
   assert.equal(fakeBroker.end.mock.callCount(),1);
   assert.doesNotMatch(JSON.stringify(trial),/11021|11122|test-device/);
+});
+
+test('a trip home sends one request, only arriving counts, and STOP ends it even after the call returned',{timeout:60000},async t=>{
+  const axios=createRequire(runtime.resolve('ecovacs-deebot'))('axios').default;
+  const original=axios.defaults.adapter;
+  t.after(()=>{axios.defaults.adapter=original;});
+  for(const [name,robot,expected,state,requested] of [
+    ['arrives',{arrives:5},['charge go'],'docked',true],
+    ['already home',{dock:1},[],'docked',false],
+    ['already on its way',{task:'goCharging',arrives:5},[],'docked',false],
+    ['busy',{task:'clean'},[],'declined',false],
+    ['fault',{fault:[103]},[],'declined',false],
+    ['no window',{shut:true},[],'declined',false],
+    ['gives up',{gives:3},['charge go'],'not_docked',true],
+    ['ignores the request',{ignores:true},['charge go'],'not_docked',true],
+    ['stopped on the way',{stopAt:3},['charge go','clean stop'],'stopped',true],
+    ['stopped, but it goes on',{stopAt:3,stubborn:true},['charge go','clean stop'],'stopped',true],
+    ['still going',{},['charge go'],'returning',true]
+  ]){
+    const sent=[];
+    let {task='idle',dock=0}=robot,reads=0,cancel;
+    axios.defaults.adapter=async config=>{
+      const req=JSON.parse(config.data),data=req.payload?.body?.data;
+      if(['charge','clean'].includes(req.cmdName)){
+        assert.deepEqual([req.td,Object.keys(data).sort()],['q',['act','id']]);
+        sent.push(req.cmdName+' '+data.act);
+        if(req.cmdName==='charge'&&!robot.ignores)task='goCharging';
+        if(req.cmdName==='clean'&&!robot.stubborn)task='idle';
+      }
+      if(req.cmdName==='getChargeState'&&sent.length+(robot.task?1:0)>0){
+        reads++;
+        if(reads===robot.arrives){dock=1;task='idle';}
+        if(reads===robot.gives)task='idle';
+        if(reads===robot.stopAt)void cancel();
+      }
+      const replies={charge:{},clean:{},getBattery:{value:99},getChargeState:{isCharging:dock},getError:{code:robot.fault??[]},
+        getCleanInfo_V2:{state:task,cleanState:{motionState:task==='goCharging'?'working':undefined}}};
+      return {config,status:200,data:{ret:'ok',resp:{header:{fwVer:'2.3.9',hwVer:'0.1.1'},body:{code:0,data:replies[req.cmdName]}}}};
+    };
+    const signal=AbortSignal.timeout(12000);
+    const result=await withSignal(signal,()=>returnHome(fixture(),{signal,canGo:()=>!robot.shut,onStop:fn=>{cancel=fn;},watchMs:700,pollMs:25}));
+    assert.deepEqual([sent,result.state,result.requested],[expected,state,requested],name);
+    if(state==='stopped')assert.equal(result.stopConfirmed,!robot.stubborn,name);
+    if(name==='still going'){
+      // Outside the call, as a person pressing STOP later would.
+      assert.equal(await cancel(),true);
+      await cancel();
+      assert.deepEqual(sent,['charge go','clean stop']);
+    }
+  }
 });
 
 test('status takes only getters, omits coordinates and stops on a refusal',async t=>{

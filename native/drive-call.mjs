@@ -1,4 +1,4 @@
-import {publicError,SafeFailure,signIn,supervisedTrial,withSignal} from '../stock.mjs';
+import {homeTrip,publicError,SafeFailure,signIn,supervisedTrial,withSignal} from '../stock.mjs';
 
 // A quick screen before asking for browser approval. The live preflight always
 // reads the robot again and checks more conditions immediately before the tap.
@@ -49,7 +49,8 @@ function roomReport(report){
   const d=report?.delivery,f=report?.feedback,before=d?.before;
   const task=[...(report?.timeline??[])].reverse().find(e=>e.event==='CleanReport')?.state??d?.after?.at(-1)?.state;
   const contacts=(report?.timeline??[]).filter(e=>e.event==='ChargeState').at(-1)?.state;
-  return {docked:[1,true,'1'].includes(before?.getChargeState?.isCharging),
+  const docked=[1,true,'1'].includes(before?.getChargeState?.isCharging);
+  return {docked,...(docked&&d?.attempted===true?{note:'It may start home by itself some 15 seconds after it leaves its charging contacts. Go on without a long pause.'}:{}),
     taskBefore:before?.getCleanInfo_V2?.state??null,taskAfter:task??null,
     ...(contacts?{chargeReport:contacts}:{}),
     ...(d?.returnCancelled===undefined?{}:{returnCancelled:d.returnCancelled}),
@@ -123,6 +124,24 @@ export async function permittedTap(direction,holdMs,{permit,fresh,signal,trial=s
   }
   permit.settle({attempted:outcome.attempted,confirmed:outcome.stopResponses>=2,last:direction,docked:outcome.docked===true});
   return outcome;
+}
+
+// Sends the robot home under the same permission. STOP on the PC ends the trip, and so
+// does a window that hangs or crashes. Time running out or a disconnect does not, since
+// the robot is only doing what it does by itself.
+export async function sendHome({permission,signal,trip=homeTrip}){
+  const permit=permission.take({direction:'home'});
+  let result={state:'declined',requested:false},sent=null;
+  try{
+    result=await withSignal(signal,()=>trip({signal,canGo:()=>!signal.aborted&&permit.live(),onStop(cancel){
+      sent=true;
+      const ended=()=>{if(!['expired','disconnected'].includes(permission.status().state))void cancel();};
+      if(permit.signal.aborted)ended();
+      else permit.signal.addEventListener('abort',ended,{once:true});
+    }}));
+  }catch(error){result=sent?{state:'unconfirmed',requested:null}:{...result,reason:publicError(error)};}
+  permit.settle({attempted:result.requested===false?false:true,confirmed:true,last:'home'});
+  return result;
 }
 
 // Only the explicit combined operation requests progress. A legacy single JSON

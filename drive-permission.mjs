@@ -95,7 +95,7 @@ export function drivePermission({show=openWindow,minutes=10,moves=30,shortMs=300
       const v=view;
       if(!v?.allowed)throw new SafeFailure(v||!ended?'Driving is not allowed yet. Use bratbot_ask_to_drive.':reasons[ended]);
       if(v.left<1)throw new SafeFailure('No moves left. Ask again to continue.');
-      if(leaving&&!clear&&direction!=='forward')
+      if(leaving&&!clear&&!['forward','home'].includes(direction))
         throw new SafeFailure('Still leaving the dock, so only forward works. Ask the person whether the robot is clear of it.');
       if(holdMs>shortMs&&!v.proven)throw new SafeFailure('Make one short move first. Longer ones work after the robot answers it.');
       if(clear)leaving=false;
@@ -107,7 +107,7 @@ export function drivePermission({show=openWindow,minutes=10,moves=30,shortMs=300
           else if(docked)leaving=true;
           if(v.over)return;
           if(attempted!==false&&!confirmed)return end(v,'unconfirmed');
-          if(attempted)v.proven=true;
+          if(attempted&&last!=='home')v.proven=true;
           if(attempted!==false)v.last=last;
           v.child.stdin.write(JSON.stringify({left:v.left,last:v.last??''})+'\n');
         }};

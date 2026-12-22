@@ -52,7 +52,7 @@ The helper cannot write `--supervised` or `--conversation-drive`. Keep both out 
 
 ## Let Claude drive
 
-Driving is off until you add it. It has been tested offline with a pretend window and robot. It has **not** moved the real robot yet, so treat the first session as a test.
+Driving is off until you add it. It has driven a stock X1 OMNI off its dock [once](FIELD-NOTES.md#a-first-drive-from-claude). The trip home has only been tested with a pretend robot.
 
 1. Run `Read Bratbot.cmd` once and choose to remember the ECOVACS sign-in. Steering uses it. Some PCs also need the [report certificate](WINDOWS.md#physical-controls).
 2. Quit Claude, run `node .\claude-config.mjs install --drive` and open Claude again. A later `install` without `--drive` turns driving off.
@@ -66,7 +66,8 @@ Driving is off until you add it. It has been tested offline with a pretend windo
 | One permission | Ten minutes and 30 moves |
 | One move | One button press of 150 or 300 ms. Presses of 600 and 1,000 ms work after the robot has answered a shorter one. The distance is not calibrated. |
 | Before each move | A picture under a second old, an open window, at least 25% battery, idle and no fault. On the dock, forward only. |
-| Going home by itself | If the robot starts back to its station, the next move cancels that once, then goes ahead. Not below 25% battery. |
+| Going home by itself | The robot can start back to its station some 15 seconds after it leaves its charging contacts. The next call only cancels that and shows new pictures. Not below 25% battery. |
+| Sending it home | `bratbot_send_home` lets the robot drive itself back. **STOP** ends the trip, even after the call has returned. |
 | After each move | A release at the requested time and a second one at 600 ms, or 300 ms after a longer one |
 | The permission ends | STOP, the time limit, a disconnect, a window that stops responding, or a release the cloud did not answer |
 

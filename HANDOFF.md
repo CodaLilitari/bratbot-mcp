@@ -2,7 +2,7 @@
 
 The `claude-host` branch, built on `ede193b`, fixes three session problems and makes the server usable from Claude Desktop. It changes no motion check, dispatch rule or timing, except that a disconnect can release a tap early. It has worked with the robot once.
 
-The `claude-drive` branch adds driving on top of it. **Driving has not moved the real robot yet.** Merge `claude-host` on its own if you want only what has been used.
+The `claude-drive` branch adds driving on top of it. It has [driven the real robot off its dock once](FIELD-NOTES.md#a-first-drive-from-claude). Sending it home has only met a pretend robot.
 
 ## Driving, on `claude-drive`
 
@@ -13,7 +13,8 @@ The `claude-drive` branch adds driving on top of it. **Driving has not moved the
 | `permittedTap` in `native/drive-call.mjs` | One tap through the existing controller. The window, the picture and the host’s own signal must all hold at dispatch. |
 | `stock.mjs`, `x1-portal.mjs` | One permit runs one tap. Only a permit allows 300 ms and more in all four directions, and any reported pose or location, because nothing is steered by it. The older modes keep their limits. |
 | Leaving the dock | Only a permit allows it, and only forward. The charging contacts let go long before the robot is out of its station, so the server keeps turning and reverse off until the host passes `clearOfDock`, which it may do only after the person says so. The ECOVACS app sends forward from the dock without a charging check. |
-| A return home | A robot that loses its contacts can start back by itself. The next permitted tap sends one task stop, waits for idle and reads everything again. It never does so below 25% battery. If the robot starts a task during a tap, the tap ends early. |
+| A return home | A robot that loses its contacts can start back by itself. The next permitted call sends one task stop, waits for idle and stops there, because the robot has turned. The host gets new pictures and decides again. It never does so below 25% battery. If the robot starts a task during a tap, the tap ends early. |
+| `bratbot_send_home` | One stock `charge` request under the same window. It watches for up to 100 seconds, and only the charging contacts count as arrival. **STOP** or a broken window sends one task stop, also after the call has returned. Time running out or a disconnect lets the robot finish. |
 | Longer presses | 600 and 1,000 ms, once a shorter tap has been answered under the same permission. |
 | `claude-config.mjs install --drive` | Adds the option to the Claude entry. A plain `install` removes it. |
 
@@ -23,7 +24,7 @@ The window script also ran in PowerShell 7 with stand-in form parts and the real
 
 On a Windows 11 PC the driving tests pass and the real window opened in front with nothing connected. Its text and both buttons fit on a scaled 4K screen, the buttons came on after a moment, and it closed with its parent. A second pretend robot started in its station, turned back by itself once, and was driven out, turned and stopped.
 
-**Not checked:** a person pressing **Allow** and **STOP** in the window, any movement, and what the robot does when it leaves its station this way.
+**Not checked with the robot:** **STOP** in the window, how far a press moves it on open floor, and the trip home.
 
 ## What changed
 
@@ -58,7 +59,7 @@ A listen reply still puts a requested WAV after the text and images. A transcrib
 
 ## Next session on the PC
 
-1. First drive, on `claude-drive`: forward off the dock with a person beside the robot. Write down how far each press moves it, whether it tries to go back by itself, and how late a **STOP** during a longer press lands.
+1. Send the robot home from open floor with a person beside it. Then do it again and press **STOP** on the way. Write down how late it lands.
 2. Listen for one reply that uses a name, and see whether the transcript gets it.
 3. Interrupt one start with a disconnect, then confirm in Home Assistant that the view has ended.
 4. Restart Home Assistant once and check that the saved viewer access still opens the view.

@@ -51,7 +51,7 @@ Options follow the mode in any order.
 | `--memory` | Both conversation modes | Keep ten seconds of recent frames for [review](REVIEW.md) |
 | `--saved-only` | `--read-only`, `--windows-view` and both conversation modes | Use remembered access only. Never open a browser or sign-in window. |
 | `--transcript-only` | Both conversation modes | Return replies as text. Offer no recording. |
-| `--ask-to-drive` | `--conversation --memory` | Let a host [ask to drive](CLAUDE-DESKTOP.md#let-claude-drive). A person allows each session in a window on the PC. Tested offline only. |
+| `--ask-to-drive` | `--conversation --memory` | Let a host [ask to drive](CLAUDE-DESKTOP.md#let-claude-drive). A person allows each session in a window on the PC. [Used once](FIELD-NOTES.md#a-first-drive-from-claude) with the robot. |
 | `--voice=NAME` | `--windows-view` and both conversation modes | Default [voice](VOICES.md) for this host: `coda`, `lily`, `red` or `zira` |
 
 The last two modes can move real hardware. Keep them out of always-on configurations. `--ask-to-drive` can stay in one, because nothing moves until someone presses **Allow**. Adding `--memory` to `--conversation-drive` makes observations available around the **same single attempt**. The other modes expose no motion tool. Previewing a movement or docking command does not send it.

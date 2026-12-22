@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import {drivePermission} from './drive-permission.mjs';
-import {permittedTap} from './native/drive-call.mjs';
+import {permittedTap,sendHome} from './native/drive-call.mjs';
 import {windowsCamera} from './native/desktop-live.mjs';
 import {claimTap} from './stock.mjs';
 import {launch} from './client.mjs';
@@ -157,6 +157,35 @@ test('a robot that left its dock only goes forward until the person says it is c
   assert.throws(()=>permission.take({direction:'right'}),/clear of it/);
 });
 
+test('a trip home needs the window, works from the mouth of the station, and only a person or a broken window ends it',async t=>{
+  for(const [end,cancels,options={}] of [['stop',true],['crash',true],['hang',true,{silentMs:300}],['close',false],[null,false,{minutes:.01}]]){
+    const {pc,permission}=await allowed(t,options);
+    permission.take({direction:'forward'}).settle({attempted:true,confirmed:true,last:'forward',docked:true});
+    let cancelled=0;
+    const result=await sendHome({permission,signal:signal(),trip:async({canGo,onStop})=>{
+      assert.equal(canGo(),true);
+      onStop(async()=>{cancelled++;return true;});
+      return {state:'returning',requested:true};
+    }});
+    assert.equal(result.state,'returning');
+    // The robot is on its way after the call. Only some endings call it back.
+    if(end==='close')permission.close();
+    else if(end)pc.press(end);
+    await wait(end==='hang'?450:end?120:700);
+    assert.equal(permission.allowed,false);
+    assert.equal(cancelled,cancels?1:0,end??'time');
+  }
+  const {permission}=await allowed(t);
+  const idle=await sendHome({permission,signal:signal(),trip:async()=>({state:'docked',requested:false})});
+  assert.deepEqual([idle.state,permission.status().movesLeft,permission.status().longerMoves],['docked',30,false]);
+  await sendHome({permission,signal:signal(),trip:async({onStop})=>{onStop(()=>{});return {state:'docked',requested:true};}});
+  assert.deepEqual([permission.status().movesLeft,permission.status().longerMoves],[29,false]);
+  const lost=await sendHome({permission,signal:signal(),trip:async({onStop})=>{onStop(()=>{});throw Error('token-88');}});
+  assert.equal(lost.state,'unconfirmed');
+  permission.close();
+  await assert.rejects(sendHome({permission,signal:signal(),trip:async()=>assert.fail('no window')}),/ended with the session/);
+});
+
 test('longer moves need one answered short move under the same permission',async t=>{
   const {pc,permission}=await allowed(t,{pauseMs:0});
   for(const holdMs of [600,1000])assert.throws(()=>permission.take({direction:'forward',holdMs}),/one short move first/);
@@ -253,7 +282,7 @@ test('driving is opt-in, needs recent frames and cannot start by itself',async t
     t.after(()=>client.close());
     const names=(await client.listTools()).tools.map(tool=>tool.name);
     const on=options.askToDrive===true;
-    for(const name of ['bratbot_ask_to_drive','bratbot_drive','bratbot_drive_setup'])assert.equal(names.includes(name),on,name);
+    for(const name of ['bratbot_ask_to_drive','bratbot_drive','bratbot_drive_setup','bratbot_send_home'])assert.equal(names.includes(name),on,name);
     const {structuredContent:facts}=await call('bratbot_capabilities');
     assert.equal(facts.physicalWrites,false);
     assert.equal(facts.driving?.state,on?'not_asked':undefined);
@@ -261,6 +290,9 @@ test('driving is opt-in, needs recent frames and cannot start by itself',async t
     const reply=await call('bratbot_drive',{direction:'forward'});
     assert.equal(reply.isError,true);
     assert.match(reply.content[0].text,/Live View first/);
+    const home=await call('bratbot_send_home');
+    assert.equal(home.isError,true);
+    assert.match(home.content[0].text,/not allowed yet/);
     for(const args of [{direction:'up'},{direction:'left',holdMs:450},{direction:'left',supervised:true},{}])
       assert.equal((await call('bratbot_drive',args)).isError,true);
     assert.equal((await call('bratbot_ask_to_drive',{name:'<b>Red</b>'})).isError,true);

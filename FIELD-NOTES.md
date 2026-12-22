@@ -16,6 +16,23 @@ The owner heard a 3.8-second line in the Red voice and answered it. The six-seco
 
 This was a single session. We did not interrupt a call, recover from an unconfirmed Stop or read telemetry in it.
 
+## A first drive from Claude
+
+On 22 December `claude-drive` moved the stock X1 OMNI for the first time. A person stood beside it and pressed **Allow** on the PC. The robot started on its charging contacts, facing out. The change is what the robot reported in its own units, which look like millimetres and degrees. Nobody measured it.
+
+| Press | Held | Reported change | What happened |
+| --- | ---: | --- | --- |
+| Forward | 300 ms | 64 | It left the contacts. |
+| — | — | About 90° right | It started home by itself, 12 to 20 seconds after it went idle. |
+| Forward | 600 ms | 39 | The call ended that trip, then pushed on without a new look, into the side of the station. |
+| Left, four times | 300 to 1,000 ms | 10°, 20°, 1°, 4° | It wedged itself. |
+| Forward | 600 ms | 9 | Still wedged. The person set it straight by hand. |
+| Forward, five times | 600 to 1,000 ms | 55, 100, 67, 96, 92 | It drove out and clear, 410 in all. |
+
+All 12 presses got two answered releases and ended with an idle report. We saw it start home only that once. The second try began off the contacts. A full second moved it 67 to 100. We have no figures for open floor.
+
+Two things changed because of this. A call that ends a trip home no longer moves the robot. It returns new pictures instead. `bratbot_send_home` was added and has only met a pretend robot so far.
+
 ## Hearing names
 
 That mistake led to a change. The recognizer had been told to expect only “Bratbot”. It now expects Red, Coda and Lily too. We compared both settings offline with the same pinned model, on synthetic speech in several accents with simulated room noise. The wording was picked on other clips.

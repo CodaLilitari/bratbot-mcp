@@ -249,6 +249,12 @@ export async function supervisedTrial(expiresAt,direction,holdMs,voice=null) {
   });
 }
 
+// The robot's own trip home. The caller holds a person's permission.
+export async function homeTrip(options) {
+  const {returnHome}=await import('./x1-portal.mjs');
+  return returnHome(await openOwnerDevice(undefined,undefined,undefined,true),options);
+}
+
 function restrictSession(session) {
   // The installed SDK schedules another getChargeState on idle. Suppress
   // all such background work, and allow only the expected explicit reads.
