@@ -1,6 +1,18 @@
 # Bratbot field notes · December 2026
 
-These observations came from one stock X1 OMNI running firmware 2.3.9 and reporting hardware 0.1.1. The Windows prototype used Home Assistant and ECOVACS cloud services. The portable public build verifies the viewer through authenticated registry queries. Its tests use synthetic media and simulated devices. The camera and voice part has run once with the public build. Steering has not.
+These observations came from one stock X1 OMNI running firmware 2.3.9 and reporting hardware 0.1.1. The Windows prototype used Home Assistant and ECOVACS cloud services. The portable client verifies the viewer through authenticated registry queries. The automated tests use synthetic media and simulated devices. The notes below describe separate supervised trials.
+
+## A visit from ChatGPT
+
+On 22 December a private ChatGPT plugin paired with the Windows launcher. The first attempt to call the postcard failed during tool discovery. After simplifying the tool schemas, switching the ChatGPT transport to JSON responses and refreshing the tools, ChatGPT listed 13 tools. We did not isolate which change mattered.
+
+In an existing 5.6 Sol Pro conversation, the model reported the stamp, both objects, their colors and their positions on a new synthetic card. Only the image contained the layout. The owner opened the visit on the PC. The same chat started the live view, described the camera image, chose a line in the Lily voice and requested nine seconds of listening. The owner confirmed both that the line was audible and that the returned transcript matched the spoken reply. The PC logged the disconnect. A separate Home Assistant check reported `stopped` and `streaming: false`.
+
+For a separate driving turn in the same visit, the owner stood beside the robot and allowed one short move. The permission check first returned waiting. The next check reported permission. The chat got a fresh picture and requested one **150 ms forward** tap from the charging contacts. It did not claim to be clear of the dock.
+
+The chat reported manual mode, an idle report 5.22 seconds later and two replies to the release requests. The pose was invalid and image matching was inconclusive. The requested press duration and report interval do not measure actual wheel time or distance. After disconnect a separate read found the robot returning on its own. A later read showed it charging, idle and at 100%. The server received one drive call and no request to send it home.
+
+This path used the PC’s saved viewer access. The owner did not have to relay images, operate a remote desktop or use a phone. The visit still needed an internet connection for ChatGPT, Tailscale and ECOVACS.
 
 ## A reply we could check
 

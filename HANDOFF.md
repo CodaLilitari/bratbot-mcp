@@ -1,13 +1,13 @@
 # Handoff · 22 December 2026
 
-All of this is on `main`. It was built on `ede193b` in two branches, `claude-host` and `claude-drive`. Neither is needed any more.
+The Claude support on `main` was built on `ede193b` in two branches, `claude-host` and `claude-drive`. Neither branch is needed any more. The ChatGPT preview builds on that work.
 
 ## What we learned
 
 | Finding | What to do with it |
 | --- | --- |
 | The robot accepts `forward` while it is docked. The ECOVACS app sends it without a charging check. | A drive can start on the dock. |
-| Once off its charging contacts, it can go home by itself within about 20 seconds. We have [seen that twice](FIELD-NOTES.md#a-first-visit-from-the-web). | Move again soon. The next permitted call cancels a trip it finds under way. |
+| The robot can head home by itself after leaving the contacts. This happened during both the [Claude](FIELD-NOTES.md#a-first-visit-from-the-web) and [ChatGPT](FIELD-NOTES.md#a-visit-from-chatgpt) trials. | Watch after an idle report. A permitted tap request that encounters a return can cancel it without making the requested move. Get a new picture and human clearance before deciding what to do. |
 | One stock `charge` request brings it home. It took 53 seconds from just outside the station. | `bratbot_send_home` |
 | Near its station, a one-second forward press moved it 67 to 100 in its own units, which look like millimetres. | Do not plan with it. Nobody has measured open floor. |
 | The voices read symbols out by name, and a busy PC can need more than 12 seconds to prepare a long line. | Both are handled in `native/synthesize.mjs`. |
@@ -17,7 +17,7 @@ All of this is on `main`. It was built on `ede193b` in two branches, `claude-hos
 ## Other hosts
 
 - **Codex:** [the example](codex.example.toml) has a `bratbot` entry that can ask to drive. It starts with these options in a test, but nobody has used it from Codex.
-- **ChatGPT:** the web connector admits Claude only. Another service would need its own return address in `remote-pairing.mjs` and its own server addresses in `remote.mjs`.
+- **ChatGPT** uses [a separate launcher](CHATGPT.md) with its own address list, callback, pairing and conversation check. [A private plugin](FIELD-NOTES.md#a-visit-from-chatgpt) completed pairing, a postcard, live video, a voice exchange, one supervised forward tap and disconnect in one existing chat.
 - One host at a time should drive. Each starts its own server, with its own window.
 
 ## Driving
@@ -41,6 +41,14 @@ The window script also ran in PowerShell 7 with stand-in form parts and the real
 On a Windows 11 PC the driving tests pass and the real window opened in front with nothing connected. Its text and both buttons fit on a scaled 4K screen, the buttons came on after a moment, and it closed with its parent. A second pretend robot started in its station, turned back by itself once, and was driven out, turned and stopped.
 
 **Not checked with the robot:** **STOP** in the window, and how far a press moves it on open floor.
+
+## ChatGPT
+
+The [owner guide](CHATGPT.md) covers pairing, the postcard and opening a timed visit. `chatgpt.mjs` reuses the Claude web transport and local driver. It pins Tailscale port 443 in both the check and the launcher. Claude can select a different port. Each host has its own pairing file and public client.
+
+- Keep the PC controls separate from the tool list. The first successful postcard reserves the visit using the host’s conversation identifier. OAuth authenticates requests. Only the PC window opens the 15-minute visit. The driving window grants a separate permit.
+- A successful `tools/list` shows that the server returned tools. Test that the intended model can actually call one and inspect its picture. The hosted trial succeeded after simplifying the input schemas, switching to JSON responses and refreshing the tools. The effect of each change in isolation is unknown.
+- For offline regression checks, close the public launcher first. Run `node --test chatgpt.test.mjs remote.test.mjs`. The tests use stand-ins for the public proxy and robot. The HTTP tests need the loopback port free.
 
 ## Claude on the web
 

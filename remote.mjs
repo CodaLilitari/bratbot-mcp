@@ -1,6 +1,5 @@
-// Lets Claude on the web and on a phone use this copy of Bratbot, through a Tailscale
-// Funnel, for as long as a window on this PC stays open. Only Claude's servers can reach
-// more than the sign-in page, and only after a person paired them with a code shown here.
+// One web host at a time through Tailscale Funnel. The default launcher admits
+// Claude. chatgpt.mjs supplies its own address list, pairing and visit controls.
 import {spawn} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import {createServer} from 'node:http';
@@ -17,7 +16,7 @@ import {SafeFailure} from './stock.mjs';
 
 const express=runtime('express');
 const {createMcpExpressApp}=runtime('@modelcontextprotocol/sdk/server/express.js');
-const {getOAuthProtectedResourceMetadataUrl,mcpAuthRouter}=runtime('@modelcontextprotocol/sdk/server/auth/router.js');
+const {getOAuthProtectedResourceMetadataUrl,mcpAuthRouter,createOAuthMetadata}=runtime('@modelcontextprotocol/sdk/server/auth/router.js');
 const {requireBearerAuth}=runtime('@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js');
 const {Server}=runtime('@modelcontextprotocol/sdk/server/index.js');
 const {StreamableHTTPServerTransport}=runtime('@modelcontextprotocol/sdk/server/streamableHttp.js');
@@ -44,8 +43,8 @@ If a call fails, read the reason. For a move, look at a new picture before you r
 
 // One Bratbot process for every call, as in Claude Desktop. The view and the driving
 // permission live there, and Claude on the web opens a new connection each time.
-export function robot({fit=fitAnswer,open=()=>launch('--conversation',undefined,
-  {memory:true,savedOnly:true,transcriptOnly:true,askToDrive:true,voice:'red'})}={}){
+export function robot({fit=fitAnswer,voice='red',open=()=>launch('--conversation',undefined,
+  {memory:true,savedOnly:true,transcriptOnly:true,askToDrive:true,voice})}={}){
   let running=null;
   const start=()=>running??=open().then(({client})=>{
     client.onclose=()=>{running=null;};
@@ -56,43 +55,83 @@ export function robot({fit=fitAnswer,open=()=>launch('--conversation',undefined,
     // Claude waits 240 seconds for one answer.
     call:async({name,arguments:args},signal)=>fit(await (await start())
       .callTool({name,arguments:args??{}},undefined,{signal,timeout:230000}),{signal}),
-    async close(){
+    async close({disconnect=true}={}){
       const client=await running?.catch(()=>null);
       if(!client)return;
       // Ends driving and releases the camera before the process goes.
-      await client.callTool({name:'bratbot_disconnect',arguments:{now:true}},undefined,{timeout:70000}).catch(()=>{});
+      if(disconnect)await client.callTool({name:'bratbot_disconnect',arguments:{now:true}},undefined,{timeout:70000}).catch(()=>{});
       await client.close().catch(()=>{});
     }
   };
 }
 
-export function webApp({base,pair,bratbot,from=fromClaude,used=()=>{},refused=()=>{}}){
+export function webApp({base,pair,bratbot,from=fromClaude,used=()=>{},refused=()=>{},report=()=>{}}){
   const home=new URL(base),resource=new URL('mcp',home);
+  const host=pair.chatGPT?'ChatGPT':'Claude';
   const app=createMcpExpressApp({allowedHosts:[home.hostname]});
   app.disable('x-powered-by');
   // Tailscale connects from this PC and passes on who asked.
   app.set('trust proxy','loopback');
-  // A person's browser needs two pages. Everything else is between Claude's servers and this one.
+  // A person's browser needs two pages. Other routes use the selected host's filter.
   app.use((req,res,next)=>{
     if(req.path==='/authorize'||req.path==='/pair'||from(req.ip))return next();
     if(/^\/(mcp|token|register|\.well-known\/oauth)/.test(req.path))refused(req.ip,req.path);
     res.status(403).end();
   });
-  app.use(mcpAuthRouter({provider:pair.provider,issuerUrl:home,resourceServerUrl:resource,scopesSupported:['bratbot'],resourceName:'Bratbot'}));
+  const auth={provider:pair.provider,issuerUrl:home,resourceServerUrl:resource,scopesSupported:['bratbot'],resourceName:'Bratbot'};
+  if(pair.chatGPT){
+    // ChatGPT's published client metadata supports a public PKCE client. No arbitrary
+    // registration or fetching client-supplied URLs. Return the issuer on errors too.
+    auth.provider={...pair.provider,clientsStore:{getClient:pair.provider.clientsStore.getClient}};
+    app.use((req,res,next)=>{
+      const route=['/authorize','/token','/pair','/mcp','/.well-known/oauth-authorization-server',
+        '/.well-known/oauth-protected-resource/mcp','/.well-known/oauth-protected-resource'].includes(req.path)?req.path:'other';
+      const method=['initialize','notifications/initialized','ping','tools/list','tools/call','resources/list','prompts/list']
+        .find(known=>req.body?.method===known);
+      res.on('finish',()=>report(req.method,route,res.statusCode,method??'-'));
+      next();
+    });
+    app.get('/.well-known/oauth-authorization-server',(req,res)=>res.json({...createOAuthMetadata(auth),
+      authorization_response_iss_parameter_supported:true,client_id_metadata_document_supported:true,
+      token_endpoint_auth_methods_supported:['none'],revocation_endpoint_auth_methods_supported:['none']}));
+    app.use('/authorize',(req,res,next)=>{
+      const redirect=res.redirect.bind(res);
+      res.redirect=(status,to)=>{
+        const dest=new URL(to);
+        dest.searchParams.set('iss',home.href);
+        return redirect(status,dest.href);
+      };
+      next();
+    });
+  }
+  app.use(mcpAuthRouter(auth));
   app.post('/pair',express.urlencoded({extended:false,inflate:false,limit:'32kb'}),(req,res)=>{
     const {id,code}=req.body??{};
     const reply=pair.enter(id??'',code??'');
     if(reply.redirect)return res.set('Cache-Control','no-store').redirect(303,reply.redirect);
-    if(reply.gone)return sendPage(res,null,'This page is out of date. Go back to Claude and connect again.',400);
-    sendPage(res,id,reply.again,400);
+    if(reply.gone)return sendPage(res,null,'This page is out of date. Go back to '+host+' and connect again.',400,pair.chatGPT);
+    sendPage(res,id,reply.again,400,pair.chatGPT);
   });
   app.use('/mcp',requireBearerAuth({verifier:pair.provider,expectedResource:resource,
     resourceMetadataUrl:getOAuthProtectedResourceMetadataUrl(resource)}));
   app.post('/mcp',async(req,res)=>{
-    const server=new Server({name:'bratbot',version:'0.1.0'},{capabilities:{tools:{}},instructions});
-    const transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined});
-    server.setRequestHandler(ListToolsRequestSchema,()=>bratbot.list());
-    server.setRequestHandler(CallToolRequestSchema,(request,{signal})=>{
+    const server=new Server({name:'bratbot',version:'0.1.0'},{capabilities:{tools:{}},
+      instructions:pair.chatGPT?'Check bratbot_postcard for visit status. Only a person at the PC can open a live visit. '+instructions:instructions});
+    const transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:!!pair.chatGPT});
+    server.setRequestHandler(ListToolsRequestSchema,async()=>{
+      try{
+        const all=await bratbot.list();
+        if(pair.chatGPT)report('Listed',all.tools.length,'tools');
+        return all;
+      }catch(e){if(pair.chatGPT)report('Tool list failed');throw e;}
+    });
+    server.setRequestHandler(CallToolRequestSchema,async(request,{signal})=>{
+      if(pair.chatGPT){
+        const answer=await bratbot.call(request.params,signal);
+        report('Tool',answer.isError?'refused or failed':'answered',request.params._meta?.['openai/session']?'with session':'without session');
+        if(!answer.isError)used(request.params.name);
+        return answer;
+      }
       used(request.params.name);
       return bratbot.call(request.params,signal);
     });
@@ -165,9 +204,10 @@ const openWindow=()=>spawn(powershell,['-NoProfile','-NonInteractive','-WindowSt
   {windowsHide:false,stdio:['pipe','pipe','ignore']});
 
 export async function share({show=openWindow,net=tailscale(),wanted=null,from=fromClaude,bratbot=robot(),say=console.log,
-  file=join(process.env.LOCALAPPDATA,'BratbotMCP','remote.json')}={}){
+  chatGPT=false,report=()=>{},file=join(process.env.LOCALAPPDATA,'BratbotMCP',chatGPT?'chatgpt.json':'remote.json')}={}){
+  if(chatGPT&&(from===fromClaude||!bratbot.openVisit))throw new Error('Use the ChatGPT launcher.');
   const closed=Promise.withResolvers(),gone=Promise.withResolvers(),view=show();
-  let last={},over=false,pair=null,web=null,funnel=null,off=null,expiry;
+  let last={chatGPT},over=false,pair=null,web=null,funnel=null,off=null,expiry,visitEnd,setupEnd;
   const close=()=>{over=true;closed.resolve();};
   const tell=more=>{last={...last,...more};if(view.stdin.writable)view.stdin.write(JSON.stringify(last)+'\n');};
   const paint=()=>{
@@ -179,6 +219,8 @@ export async function share({show=openWindow,net=tailscale(),wanted=null,from=fr
   // The public address goes first. Then driving ends and the camera is released.
   const turnOff=()=>off??=(async()=>{
     clearTimeout(expiry);
+    clearTimeout(visitEnd);
+    clearTimeout(setupEnd);
     funnel?.kill();
     web?.close();web?.closeAllConnections();
     await bratbot.close();
@@ -193,8 +235,14 @@ export async function share({show=openWindow,net=tailscale(),wanted=null,from=fr
     const lines=pending.split('\n');
     pending=lines.pop().slice(-64);
     for(const line of lines.map(l=>l.trim())){
-      if(line==='code')pair?.newCode();
-      else if(line==='forget')pair?.forget();
+      if(line==='code'&&!visitEnd&&!last.stamp)pair?.newCode();
+      else if(line==='forget'){pair?.forget();if(visitEnd||last.stamp)close();}
+      else if(line==='visit'&&chatGPT&&last.stamp&&!visitEnd&&!over&&pair?.view().paired&&!pair.view().code){
+        clearTimeout(setupEnd);
+        const end=bratbot.openVisit();
+        visitEnd=setTimeout(close,Math.max(0,end-Date.now()));
+        tell({live:true,note:'Camera, voice and listening available until '+new Date(end).toLocaleTimeString()+'. Driving needs Allow.'});
+      }
       else if(line==='closed')close();
     }
   });
@@ -205,10 +253,17 @@ export async function share({show=openWindow,net=tailscale(),wanted=null,from=fr
   tell({state:'starting',note:'Asking Tailscale…'});
   try{
     const host=await net.name(),port=freePort(await net.serving(),wanted),base=address(host,port);
-    pair=pairing({resource:base+'mcp',file,changed:()=>paint()});
+    pair=pairing({resource:base+'mcp',file,chatGPT,changed:()=>{
+      paint();
+      if((visitEnd||last.stamp)&&!pair.view().paired)close();
+    }});
     const strangers=new Set();
-    web=createServer(webApp({base,pair,bratbot,from,
+    web=createServer(webApp({base,pair,bratbot,from,report,
       used(tool){
+        if(chatGPT&&tool==='bratbot_postcard'&&!last.stamp){
+          const stamp=bratbot.invitation();
+          if(stamp)tell({stamp,note:'Match postcard '+stamp+' in your chat. Open a visit only for that chat. Camera, voice and mic will be available.'});
+        }
         const at=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),what=tool.replace(/^bratbot_/,'').replaceAll('_',' ');
         tell({used:at+'  '+what});
         say(at,what);
@@ -216,7 +271,8 @@ export async function share({show=openWindow,net=tailscale(),wanted=null,from=fr
       refused(ip,path){
         if(strangers.has(ip)||strangers.size>=20)return;
         strangers.add(ip);
-        say('Turned away',ip,path);
+        if(chatGPT)say('Outside ChatGPT address list. Request refused.');
+        else say('Turned away',ip,path);
       }}));
     // Tailscale reuses an idle connection for 90 seconds. Closing one sooner loses calls.
     web.keepAliveTimeout=120000;
@@ -241,9 +297,11 @@ export async function share({show=openWindow,net=tailscale(),wanted=null,from=fr
     funnel.on('close',()=>gone.reject(new SafeFailure('Tailscale closed the public address. '+heard.trim().split('\n').at(-1).trim().slice(0,160))));
     await Promise.race([ready.promise,gone.promise,closed.promise]);
     if(over)return;
-    tell({state:'on',address:base+'mcp',link:null,note:'It stays on while this window is open. Close it to turn it off.'});
+    if(chatGPT)setupEnd=setTimeout(close,30*60000);
+    tell({state:'on',address:base+'mcp',link:null,note:chatGPT?'Test only. The robot stays off until you open a visit. Setup closes in 30 minutes.':'It stays on while this window is open. Close it to turn it off.'});
     if(pair.view().paired)paint();else pair.newCode();
-    say('Shared at',base+'mcp');
+    if(chatGPT)say('ChatGPT setup ready. The address and pairing controls are in the local window.');
+    else say('Shared at',base+'mcp');
     await Promise.race([gone.promise,closed.promise]);
   }catch(error){
     if(over)return;
@@ -263,12 +321,12 @@ export async function share({show=openWindow,net=tailscale(),wanted=null,from=fr
 }
 
 // Reads only. Shows what already goes through Tailscale on this PC.
-export async function check(net=tailscale(),say=console.log){
+export async function check(net=tailscale(),say=console.log,wanted=null){
   const host=await net.name(),serving=await net.serving();
   say('This PC is',host);
   for(const {port,to,internet} of shared(serving))say(' ',port,internet?'internet':'own devices only',to.join(', '));
   if(!shared(serving).length)say('  Nothing is shared yet.');
-  say('Bratbot would use',address(host,freePort(serving))+'mcp');
+  say('Bratbot would use',address(host,freePort(serving,wanted))+'mcp');
   say('Pictures',motionInstalled?'are made smaller when an answer is too long.':'cannot be made smaller. Run Setup-Motion.ps1 to change that.');
 }
 
@@ -281,7 +339,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     process.exit(2);
   }
   try{
-    if(options.includes('--check'))await check();
+    if(options.includes('--check'))await check(undefined,console.log,wanted);
     else{
       console.log('Bratbot for Claude on the web. Close its window to turn it off.');
       await share({wanted,...(options.includes('--any-address')?{from:()=>true}:{})});

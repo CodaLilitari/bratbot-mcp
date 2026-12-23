@@ -9,6 +9,8 @@ import {join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {fitAnswer,shrink} from './native/fit.mjs';
+import {visitor} from './chatgpt.mjs';
+import {chatGPTClient} from './remote-pairing.mjs';
 import {callbacks,pairing} from './remote-pairing.mjs';
 import {check,freePort,fromClaude,robot,share,shared,webApp} from './remote.mjs';
 import {runtime} from './runtime.mjs';
@@ -272,6 +274,15 @@ test('it takes a port nobody else uses and can list what others share',async()=>
   assert.match(lines.join('\n'),/443 internet \/ http:\/\/127\.0\.0\.1:4000\n.*2222 own devices only[^]*would use https:\/\/pc\.tail1\.ts\.net:10000\/mcp/);
 });
 
+test('a pinned port check never recommends a fallback the launcher cannot use',async()=>{
+  const lines=[],say=(...words)=>lines.push(words.join(' '));
+  const net={name:async()=>'host.example',serving:async()=>({TCP:{443:{HTTPS:true}}})};
+  await assert.rejects(check(net,say,443),/443 is already used/);
+  assert.ok(!lines.some(line=>line.includes('would use')));
+  await check(net,say,10000);
+  assert.ok(lines.includes('Bratbot would use https://host.example:10000/mcp'));
+});
+
 // The window and Tailscale as separate processes that only speak their protocols.
 const speak=code=>()=>spawn(process.execPath,['-e',code],{stdio:['pipe','pipe','pipe','ipc']});
 const address=port=>`process.stdout.write('Available on the internet:\\n\\nhttps://pc.tail1.ts.net${port}/\\n|-- proxy http://127.0.0.1:18787\\n\\nPress Ctrl+C to exit.\\n');`;
@@ -289,6 +300,56 @@ function desk(){
   return box;
 }
 const quiet=(order=[])=>({list:async()=>({tools:[]}),call:async()=>({content:[]}),close:async()=>{order.push('robot released');}});
+
+test('a ChatGPT visit needs the right chat, its postcard and a local button, then ends with the window',async t=>{
+  // The HTTPS proxy and the PC are stand-ins. Everything below stays on loopback.
+  const pc=desk(),file=folder(t),order=[],domain='pc.tail1.ts.net',base='https://'+domain+'/';
+  const net={name:async()=>domain,serving:async()=>null,funnel:speak(address('')+stay)};
+  const device={...quiet(order),call:async params=>{order.push(params.name);return {content:[{type:'text',text:'ok'}]};}};
+  const bratbot=visitor({device});
+  const done=share({show:pc.show,net,file,chatGPT:true,from:ip=>ip==='192.0.2.42',say:()=>{},bratbot});
+  t.after(async()=>{if(pc.child.connected)pc.child.send('closed');await done;});
+  const initial=await pc.until(line=>line.state==='on'&&line.code);
+  assert.equal(initial.chatGPT,true);
+  const get=(route,method='GET',body,headers={})=>new Promise((resolve,reject)=>{
+    const q=request('http://127.0.0.1:18787/'+route,{method,headers:{Host:domain,'X-Forwarded-For':'192.0.2.42',...headers}},res=>{
+      let data='';res.setEncoding('utf8');res.on('data',s=>data+=s);
+      res.on('end',()=>resolve({data,location:res.headers.location,status:res.statusCode}));
+    });
+    q.on('error',reject);q.end(body);
+  });
+  const post=(route,body)=>get(route,'POST',new URLSearchParams(body).toString(),{'content-type':'application/x-www-form-urlencoded'});
+  const verifier=randomBytes(32).toString('base64url'),params={client_id:chatGPTClient.client_id,
+    redirect_uri:chatGPTClient.redirect_uris[0],resource:base+'mcp'};
+  const page=await get('authorize?'+new URLSearchParams({...params,response_type:'code',scope:'bratbot',
+    code_challenge_method:'S256',code_challenge:createHash('sha256').update(verifier).digest('base64url')}));
+  const back=await post('pair',{id:/name="id" value="([^"]+)"/.exec(page.data)[1],code:initial.code});
+  const token=await post('token',{...params,grant_type:'authorization_code',code_verifier:verifier,code:new URL(back.location).searchParams.get('code')});
+  const bearer=JSON.parse(token.data).access_token;
+  assert.ok(bearer);
+  await pc.until(line=>line.paired);
+  const call=async(name,chat='test-chat')=>{
+    const reply=await get('mcp','POST',JSON.stringify({jsonrpc:'2.0',method:'tools/call',id:1,
+      params:{name,arguments:{},_meta:{'openai/session':chat}}}),{'Content-Type':'application/json',
+      Accept:'application/json, text/event-stream',Authorization:'Bearer '+bearer});
+    assert.equal(reply.status,200);
+    return JSON.parse(reply.data).result;
+  };
+  pc.child.send('visit');
+  assert.equal((await call('bratbot_look')).isError,true);
+  const card=await call('bratbot_postcard');
+  const mailed=await pc.until(line=>line.stamp);
+  assert.ok(card.content[0].text.includes(mailed.stamp));
+  assert.equal((await call('bratbot_start_view')).isError,true);
+  assert.deepEqual(order,[]);
+  pc.child.send('visit');
+  await pc.until(line=>line.live);
+  assert.equal((await call('bratbot_look','different')).isError,true);
+  assert.equal((await call('bratbot_look')).content[0].text,'ok');
+  pc.child.send('closed');
+  await done;
+  assert.deepEqual(order,['bratbot_look','robot released']);
+});
 
 test('sharing lasts exactly as long as the window',async t=>{
   const pc=desk(),order=[],ports=[];

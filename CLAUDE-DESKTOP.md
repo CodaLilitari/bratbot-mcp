@@ -1,6 +1,6 @@
 # Use Bratbot from Claude
 
-Add this server to Claude Desktop on the PC that runs Home Assistant. Claude can then start the robot’s camera, look at a frame, say a line through the speaker and read a transcript of a short reply. The entry cannot move the robot unless you [add driving](#let-claude-drive).
+Add this local server to Claude Desktop on the PC that runs Home Assistant. Claude can then start the robot’s camera, look at a frame, say a line through the speaker and read a transcript of a short reply. The entry cannot move the robot unless you [add driving](#let-claude-drive).
 
 Chats on claude.ai cannot see local tools. For those, [share Bratbot through Tailscale](CLAUDE-WEB.md). On Windows, ordinary chats in the desktop app [may not see them either](https://github.com/anthropics/claude-code/issues/116047).
 
@@ -8,10 +8,11 @@ This has worked once with the robot, asked from a phone chat linked to the PC. T
 
 ## Prepare the PC once
 
-Finish [Windows and Home Assistant setup](WINDOWS.md) and the [voice extension](native/VOICE.md) first. Then run these commands from the project folder in PowerShell.
+Run [Windows setup](README.md#start-with-the-demo) through `setup.ps1`, then configure [Home Assistant](WINDOWS.md#local-viewer). Check that all four entity IDs point to the intended X1. For speech and listening, also install the [voice extension](native/VOICE.md). Run these commands from the project folder in PowerShell. Skip the last one for camera-only use.
 
 ```powershell
 node .\viewer-login.mjs remember
+node .\viewer-login.mjs check
 pwsh -NoProfile -File .\Setup-Speech.ps1
 ```
 
@@ -25,7 +26,7 @@ pwsh -NoProfile -File .\Setup-Speech.ps1
 1. Quit Claude from its tray icon. Closing the window leaves it running.
 2. Run `node .\claude-config.mjs install`. Add `--status` for a second server with battery, dock and task readings. That one also needs a remembered ECOVACS sign-in from `Read Bratbot.cmd`.
 3. Open Claude. **Settings → Desktop app → Manage**, next to Extensions, should list `bratbot` under Local MCP servers. Older versions list it under **Settings → Developer**.
-4. Ask Claude to check Bratbot’s capabilities. Expect `physicalWrites` false, `browserSignIn` false and `audioReplies` false.
+4. Use the [Claude link check](README.md#first-visit). Expect `physicalWrites` false, `browserSignIn` false and `audioReplies` false. The last value means the chat gets a transcript instead of a recording. The robot’s microphone still works during an authorized listen call.
 
 Run `node .\claude-config.mjs` without an action to see the entry, the file Claude reads, what is set up now and what is missing. Use `remove` to take both entries out.
 
@@ -56,10 +57,10 @@ The helper cannot write `--supervised` or `--conversation-drive`. Keep both out 
 
 Driving is off until you add it. It has driven a stock X1 OMNI off its dock and sent it home [once](FIELD-NOTES.md#a-first-drive-from-claude). **STOP** has only been tested with a pretend robot.
 
-1. Run `Read Bratbot.cmd` once and choose to remember the ECOVACS sign-in. Steering uses it. Some PCs also need the [report certificate](WINDOWS.md#physical-controls).
+1. Check the [robot name and account](README.md#try-a-live-connection). Run `Read Bratbot.cmd` once and choose to remember the ECOVACS sign-in. Steering uses it. Some PCs also need the [report certificate](WINDOWS.md#physical-controls).
 2. Quit Claude, run `node .\claude-config.mjs install --drive` and open Claude again. A later `install` without `--drive` turns driving off.
 3. Clear the floor in front of the robot. It should be level and away from stairs, people, pets and cables. Stay beside it with its AUTO button in reach. It can start on its dock.
-4. Ask Claude to start the camera, look, and then ask to drive. A window on the PC shows who is asking. Press **Allow** only if you are beside the robot.
+4. Ask Claude to start the camera, look, and then ask to drive. A window on the PC shows who is asking. Press **Allow** only if you are beside the robot. If `bratbot_ask_to_drive` returns `waiting`, Claude can call that same permission check again. Wait for `allowed` and a fresh picture before any tap.
 5. From the dock it can only go forward, in short moves. Tell Claude when it is clear of the station. Turning and backing up stay off until then.
 6. Press **STOP** whenever you want. Closing the window does the same, and so does any key while the window has focus.
 

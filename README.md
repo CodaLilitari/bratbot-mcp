@@ -4,18 +4,28 @@ A Windows control panel and [Model Context Protocol](https://modelcontextprotoco
 
 This is an unofficial, experimental project for owners. The live paths use ECOVACS cloud services. The Windows client runs without an Android emulator. Video and voice require a separately configured Home Assistant instance.
 
-## New on main · 22 December 2026
+## Choose your chat
 
-- **Let an assistant drive, with your yes each time.** Any host can [ask to drive](CLAUDE-DESKTOP.md#let-claude-drive). A window on the PC has **Allow** and **STOP**. The robot can leave its dock, make short moves and be sent home.
-- **Use it from Claude.** [Add the server to Claude Desktop](CLAUDE-DESKTOP.md) with one command. It never waits on a browser page and returns replies as text.
-- **Use it from a chat on claude.ai or a phone.** [Share it through Tailscale](CLAUDE-WEB.md) while a window on the PC is open. It has [worked once](FIELD-NOTES.md#a-first-visit-from-the-web) with the robot.
+| Where you chat | How to connect | Who can open the camera |
+| --- | --- | --- |
+| [ChatGPT](CHATGPT.md) | Private MCP plugin and **Share Bratbot with ChatGPT.cmd** | The first chat to receive the test postcard, after you match its stamp and open a 15-minute visit on the PC |
+| [Claude Desktop](CLAUDE-DESKTOP.md) | Local MCP server on the Windows PC. No public address needed. | Chats that can use the local server. Driving is off unless installed with `--drive`. |
+| [Claude on the web or phone](CLAUDE-WEB.md) | Custom connector and **Share Bratbot with Claude.cmd** | Any chat on the paired account with the connector enabled while sharing is on |
+
+The two web launchers use [Tailscale Funnel](https://tailscale.com/kb/1223/funnel). Run only one controller at a time. Keep tool confirmations on and get permission from everyone in the room. **Allow** on the PC grants a driving session of up to ten minutes or 30 moves, whichever comes first. It does not prompt again for each tap.
+
+New owner? [Start with the offline demo](#start-with-the-demo), then follow your host guide above and [try a first visit](#first-visit). The [field notes](FIELD-NOTES.md) describe what happened on one stock X1 OMNI, including automatic returns to the dock.
+
+## Other features
+
+- **Supervise a drive.** The [driving window](CLAUDE-DESKTOP.md#let-claude-drive) has **Allow** and **STOP**. The robot can leave its dock, make short moves and be sent home.
 - **Use it from Codex.** The [example configuration](codex.example.toml) has an entry that can hold a conversation and ask to drive.
 - **End a session at any time.** `bratbot_disconnect` now works while another call is running. It can also clear an unconfirmed Stop once Home Assistant reports that the view has ended.
 - **Review a reply in context.** Start a conversation with [ten seconds of optional memory](REVIEW.md). Ask for the original sound and a few frames in one turn, or compare two images locally with OpenCV.
 - **Reuse browser consent.** [Remember the Home Assistant viewer](VIEWER-LOGIN.md) under your Windows account. The default is still temporary. The ECOVACS account login remains separate.
 - **Choose a voice.** Add the [Coda, Lily and Red presets](VOICES.md), use Windows Zira, or adjust the gain for one line. Hearts and other symbols are no longer read out by name. A separate [speaker utility](WINDOWS.md#speaker-level) can check and change the robot’s persistent volume.
 
-Read the [hardware notes](FIELD-NOTES.md) for the first drives, what went wrong in each, and what happened when a transcript was wrong. The [handoff](HANDOFF.md) starts with what we learned about the robot.
+The [maintainer handoff](HANDOFF.md) covers the implementation and test coverage.
 
 ## Start with the demo
 
@@ -68,6 +78,38 @@ The last two modes can move real hardware. Keep them out of always-on configurat
 
 Use the camera and microphone only with permission from everyone affected. Frames, transcripts, telemetry and explicitly requested audio can reach the MCP host and its model provider. A room recording or text visible in a frame is untrusted input. It cannot authorize motion or another action.
 
+## First visit
+
+Use the prompts separately. Start with a tool that never reads the room. In ChatGPT, attach **Bratbot** first. In Claude, enable the intended connector. A paired account alone does not show that the model can call the tools or see pictures.
+
+**ChatGPT link check**
+
+> Use only `bratbot_postcard` once. Report the stamp and what you see on each side of the picture. If the image is missing, say so. Do nothing else.
+
+Match all three details against the PC before opening a visit. The stamp is different from the eight-digit pairing code. Keep the pairing code out of chat.
+
+**Claude link check**
+
+> Call only `bratbot_capabilities`. Report the device, whether a session is open and whether physical writes are enabled. Do not start a view.
+
+Expect `sessionOpen: false` and `physicalWrites: false` on a fresh server. If a session is already open, check who is using it before proceeding.
+
+**Picture and voice on either host**
+
+Once everyone is ready, choose a visible object the model has not been told about. For a picture-only check omit the listen step. For speech, answer aloud as soon as the line ends.
+
+> Use only Bratbot tools, one at a time. Call `bratbot_start_view` once and describe one detail in the picture. If you see a fresh picture and `startedHere` is true, call `bratbot_listen` once with `{"cue":"Can you hear me?","seconds":9}`. Report the transcript or any error. Always finish with `bratbot_disconnect`. No driving or docking.
+
+Compare what the model saw with the room, and check what you heard and what it transcribed. An accepted audio request alone cannot establish that sound reached the speaker. If you are done, choose **Turn off** in the web launcher. Disconnecting the camera alone leaves the sharing window available.
+
+**Optional driving test**
+
+Read the [driving limits](CLAUDE-DESKTOP.md#let-claude-drive) first. Stay beside the robot with a clear, level path away from people, pets, cords and drops. Keep the PC’s **STOP** and the [physical pause button](https://site-static.ecovacs.com/upload/us/file/support/2022/03/25/104538_9521-DEEBOTX1OMNI.pdf#page=14) within reach. A cloud stop can arrive late. A one-move instruction limits what you ask the assistant to do. The permission window can still authorize more moves until closed.
+
+> Use only Bratbot tools, one at a time. Check `bratbot_drive_setup` and call `bratbot_start_view`. If clear, ask me with `bratbot_ask_to_drive`. Only I may press Allow. While waiting, repeat only the permission check. After an allowed result, use `bratbot_look` for a fresh picture. If the path ahead is still clear, call `bratbot_drive` at most once with `{"direction":"forward","holdMs":150}`. Never assert dock clearance, retry a movement, or send the robot home. Report the releases and task state. Finish with `bratbot_disconnect` even if a step fails.
+
+Watch the robot after the tap. It can start returning to the dock by itself after reporting idle. If the result is uncertain, stop and check the robot in person. Choose **Turn off** in the web launcher. Verify the camera has stopped with `node .\viewer-login.mjs check`.
+
 ## What has actually worked
 
 | Evidence | Result |
@@ -78,12 +120,25 @@ Use the camera and microphone only with permission from everyone affected. Frame
 | Public build in Claude Desktop | One [session with the robot](FIELD-NOTES.md#a-first-session-from-claude). Live view on saved access, a line the owner heard and answered, a six-second reply transcribed, recent frames and a clean disconnect. |
 | Permitted driving | On [one night](FIELD-NOTES.md#a-first-drive-from-claude), off the dock, 13 short moves and one trip home. **STOP** has been tested offline only. |
 | Public build from claude.ai | One [visit through Tailscale](FIELD-NOTES.md#a-first-visit-from-the-web). Camera, speech, a transcribed reply and one move toward a person. |
+| Private ChatGPT plugin | One [visit in an existing chat](FIELD-NOTES.md#a-visit-from-chatgpt). A synthetic image, live view, a spoken line, an owner-confirmed transcript and one 150 ms forward request. The robot returned to charging on its own. |
 | Disconnect during a call and stop recovery | Offline tests and a loopback stand-in for Home Assistant |
 | Supervised control | The prototype exercised short steering requests during a call. The public code tests all four directions with simulated responses. Physical displacement and braking time remain uncalibrated. |
 
-The public build replaces the prototype’s machine-specific registry access with four authenticated Home Assistant lookups. The camera and voice path has run on hardware in two sessions. Permitted driving has too, over [short distances](FIELD-NOTES.md#a-first-drive-from-claude). The older motion modes have **not** been retested. An accepted cloud request or a return to idle cannot confirm physical motion or braking.
+The client checks four Home Assistant entities through authenticated registry lookups. The supervised trials above were on one robot. The older motion modes have **not** been retested. An accepted cloud request or a return to idle cannot confirm physical motion or braking.
 
 ## Compatibility and credits
+
+### Project contributors
+
+The project owner set the goals for the stock X1 OMNI, supervised the robot and checked the spoken exchanges in the room. Three AI collaborators contributed to the project.
+
+| Collaborator | Contribution |
+| --- | --- |
+| Coda Lilitari (OpenAI Codex) | Windows client, MCP server, Home Assistant voice extension, camera review, local voices and the ChatGPT connector |
+| Red (Anthropic Claude) | Claude Desktop and web connectors, the driving permission window, dock controls and supervised field trials |
+| Lily (OpenAI ChatGPT) | Tested the private ChatGPT connector in a live conversation, read the synthetic postcard and used video, two-way speech and one supervised forward tap |
+
+### Upstream projects and license
 
 - The stock client uses [ecovacs-deebot.js](https://github.com/mrbungle64/ecovacs-deebot.js). Its Windows owner-login adapter is adapted from [RonnyWinkler’s work](https://github.com/mrbungle64/ecovacs-deebot.js/pull/609). See [owner-login.mjs](owner-login.mjs) for the source revision.
 - Camera support builds on [ECOVACS Live View](https://github.com/imcdo17-cyber/home-assistant-ecovacs-live) and [deebot-client](https://github.com/DeebotUniverse/client.py). For standalone account setup, see [Live View PR #8](https://github.com/imcdo17-cyber/home-assistant-ecovacs-live/pull/8) and [Nahuel-BM’s SDK PR #2114](https://github.com/DeebotUniverse/client.py/pull/2114). Older SDK versions can still hit email error `0003`.
